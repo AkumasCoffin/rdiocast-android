@@ -62,7 +62,7 @@ import xyz.forcequit.rdiocast.ui.components.RdioClickTone
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 
 @Composable
-fun ConnectScreen(vm: ScannerViewModel) {
+fun ConnectScreen(vm: ScannerViewModel, onOpenFeed: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val lastId by vm.lastProfileId.collectAsStateWithLifecycle()
@@ -126,7 +126,7 @@ fun ConnectScreen(vm: ScannerViewModel) {
         Spacer(Modifier.height(16.dp))
 
         if (profiles.isEmpty()) {
-            EmptyProfiles(onAdd = openAdd)
+            EmptyProfiles()
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -139,13 +139,15 @@ fun ConnectScreen(vm: ScannerViewModel) {
                         isConnecting = profile.id == lastId &&
                             (state == ConnectionState.Connecting || state == ConnectionState.Authenticating),
                         onConnect = { vm.connectProfile(profile) },
+                        onOpenFeed = onOpenFeed,
+                        onDisconnect = { vm.disconnect() },
                         onEdit = { openEdit(profile) },
                         onDelete = { confirmDelete = profile },
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
         }
+        Spacer(Modifier.height(16.dp))
 
         RdioButton(
             label = "ADD CONNECTION",
@@ -153,7 +155,6 @@ fun ConnectScreen(vm: ScannerViewModel) {
             modifier = Modifier.fillMaxWidth().height(52.dp),
             tone = RdioClickTone.Activate,
         )
-        Spacer(Modifier.height(14.dp))
         StatusText(state = state)
     }
 
@@ -191,7 +192,7 @@ fun ConnectScreen(vm: ScannerViewModel) {
 }
 
 @Composable
-private fun EmptyProfiles(onAdd: () -> Unit) {
+private fun EmptyProfiles() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -211,7 +212,7 @@ private fun EmptyProfiles(onAdd: () -> Unit) {
         Text("No connections yet", color = RdioPalette.TextMain, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Add your first Rdio Scanner server to get started.",
+            "Add your first server to get started.",
             color = RdioPalette.TextMuted,
             style = LocalTextStyle.current.copy(fontSize = 13.sp),
         )
@@ -224,6 +225,8 @@ private fun ProfileRow(
     isActive: Boolean,
     isConnecting: Boolean,
     onConnect: () -> Unit,
+    onOpenFeed: () -> Unit,
+    onDisconnect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -234,7 +237,7 @@ private fun ProfileRow(
             .clip(RoundedCornerShape(12.dp))
             .background(RdioPalette.BgElevated, RoundedCornerShape(12.dp))
             .border(1.dp, accentBorder, RoundedCornerShape(12.dp))
-            .clickable(enabled = !isActive, onClick = onConnect)
+            .clickable(onClick = if (isActive) onOpenFeed else onConnect)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -284,8 +287,25 @@ private fun ProfileRow(
                 Icon(Icons.Default.Close, contentDescription = "Delete", tint = RdioPalette.Red)
             }
         }
-        if (!isActive) {
-            Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(10.dp))
+        if (isActive) {
+            // Going back from the live feed leaves the connection open, so
+            // the row has to offer a way back in as well as a way out.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RdioButton(
+                    label = "OPEN FEED",
+                    onClick = onOpenFeed,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    tone = RdioClickTone.Activate,
+                )
+                RdioButton(
+                    label = "DISCONNECT",
+                    onClick = onDisconnect,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    tone = RdioClickTone.Deactivate,
+                )
+            }
+        } else {
             RdioButton(
                 label = if (isConnecting) "CONNECTING…" else "CONNECT",
                 onClick = onConnect,
@@ -419,18 +439,20 @@ private fun DialogField(
     }
 }
 
+/** Why the last connection failed. Progress and success show on the row itself. */
 @Composable
 private fun StatusText(state: ConnectionState) {
     val (label, color) = when (state) {
-        ConnectionState.Disconnected -> "DISCONNECTED" to RdioPalette.TextSoft
-        ConnectionState.Connecting -> "CONNECTING…" to RdioPalette.TextMuted
-        ConnectionState.Authenticating -> "AUTHENTICATING…" to RdioPalette.TextMuted
-        ConnectionState.Connected -> "CONNECTED" to RdioPalette.Green
+        ConnectionState.Disconnected,
+        ConnectionState.Connecting,
+        ConnectionState.Authenticating,
+        ConnectionState.Connected -> return
         ConnectionState.AuthFailed -> "ACCESS DENIED" to RdioPalette.Red
         ConnectionState.Expired -> "ACCESS EXPIRED" to RdioPalette.Red
         ConnectionState.TooMany -> "TOO MANY CONNECTIONS" to RdioPalette.Yellow
         is ConnectionState.Error -> state.message.uppercase() to RdioPalette.Red
     }
+    Spacer(Modifier.height(14.dp))
     Text(
         text = label,
         color = color,

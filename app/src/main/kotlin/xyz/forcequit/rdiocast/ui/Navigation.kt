@@ -143,7 +143,12 @@ fun RdioApp() {
     RdioBackground {
         NavHost(navController = navController, startDestination = Routes.CONNECT) {
             composable(Routes.CONNECT) {
-                ConnectScreen(vm = vm)
+                ConnectScreen(
+                    vm = vm,
+                    onOpenFeed = {
+                        navController.navigate(Routes.LIVEFEED) { launchSingleTop = true }
+                    },
+                )
             }
             composable(Routes.LIVEFEED) {
                 LivefeedScreen(

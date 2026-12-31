@@ -267,6 +267,8 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteProfile(id: String) {
+        // Without its row there would be no way left to end the session.
+        if (id == lastProfileId.value) disconnect()
         viewModelScope.launch { repo.deleteProfile(id) }
     }
 
