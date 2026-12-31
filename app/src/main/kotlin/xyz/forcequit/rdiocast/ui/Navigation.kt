@@ -102,7 +102,8 @@ fun RdioApp() {
         Log.d(TAG, "LaunchedEffect(state): state=$state, route=$route")
         when (state) {
             ConnectionState.Connected -> {
-                if (route == Routes.CONNECT || route == null) {
+                if ((route == Routes.CONNECT || route == null) && vm.openFeedOnConnect) {
+                    vm.openFeedOnConnect = false
                     // Keep CONNECT on the back stack (inclusive = false) so a
                     // system-back press from LIVEFEED returns to the picker
                     // instead of exiting the app to the home screen. Without
@@ -116,7 +117,7 @@ fun RdioApp() {
                         launchSingleTop = true
                     }
                 } else {
-                    Log.d(TAG, "  -> Connected but already past CONNECT, no nav")
+                    Log.d(TAG, "  -> Connected, no nav")
                 }
             }
             ConnectionState.Disconnected,
@@ -131,6 +132,7 @@ fun RdioApp() {
                     // navigate above, this keeps the stack tidy at [CONNECT]
                     // after a disconnect, no matter how many connect/
                     // disconnect cycles happened during the session.
+                    vm.openFeedOnConnect = true
                     navController.popBackStack(Routes.CONNECT, inclusive = false)
                 } else {
                     Log.d(TAG, "  -> Disconnected and already on CONNECT, no nav")
@@ -155,6 +157,9 @@ fun RdioApp() {
                     vm = vm,
                     onOpenSelector = { navController.navigate(Routes.SELECTOR) },
                     onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                    onOpenConnections = {
+                        navController.popBackStack(Routes.CONNECT, inclusive = false)
+                    },
                 )
             }
             composable(Routes.SELECTOR) {

@@ -133,6 +133,10 @@ class RdioClient(
         credentials = creds
         shouldReconnect.set(true)
         reconnectAttempts = 0
+        // The repository sends the livefeed map again once the new config
+        // arrives, if the livefeed is on. Keeping the old one would start it
+        // on its own, with another server's talkgroups.
+        pendingLivefeed = null
         // Pin the Wi-Fi radio awake for the lifetime of this session. Samsung
         // (and most OEMs) put Wi-Fi into power-save when the screen turns off
         // — without the lock, our OkHttp ping schedule gets starved between

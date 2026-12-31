@@ -11,30 +11,30 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +50,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,10 +66,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.forcequit.rdiocast.data.prefs.PresetDto
 import xyz.forcequit.rdiocast.data.protocol.GroupSection
+import xyz.forcequit.rdiocast.data.protocol.GroupedTalkgroup
 import xyz.forcequit.rdiocast.data.protocol.SystemDto
+import xyz.forcequit.rdiocast.data.protocol.TalkgroupDto
 import xyz.forcequit.rdiocast.data.protocol.buildSections
 import xyz.forcequit.rdiocast.ui.ScannerViewModel
 import xyz.forcequit.rdiocast.ui.components.RdioButton
+import xyz.forcequit.rdiocast.ui.components.RdioButtonState
+import xyz.forcequit.rdiocast.ui.components.RdioClickTone
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 
 @Composable
@@ -73,11 +85,6 @@ fun SelectorScreen(
     val selection by vm.selection.collectAsStateWithLifecycle()
     val presets by vm.presets.collectAsStateWithLifecycle()
 
-    val expanded = remember { mutableStateMapOf<Int, Boolean>() }
-    // Sections are keyed separately from systems, and by a prefixed label so a
-    // group and a tag sharing a name don't inherit each other's expansion when
-    // the server switches layout mid-session.
-    val sectionExpanded = remember { mutableStateMapOf<String, Boolean>() }
     var dialogPreset by remember { mutableStateOf<PresetDto?>(null) }
     var dialogOpen by remember { mutableStateOf(false) }
 
@@ -85,17 +92,17 @@ fun SelectorScreen(
     // matching the webapp template and the server's own guard.
     val useTags = config?.sortByTags == true
     val useGroups = config?.sortByGroups == true && !useTags
-    val sectionKeyPrefix = if (useTags) "t:" else "g:"
-
     // Keyed on config alone: selection changes on every checkbox tap and must
     // not rebuild sections.
     val sections = remember(config) {
         val cfg = config
         when {
             cfg == null -> emptyList()
-            cfg.sortByTags -> buildSections(cfg.systems, cfg.tags)
-            cfg.sortByGroups -> buildSections(cfg.systems, cfg.groups)
-            else -> emptyList()
+            useTags -> buildSections(cfg.systems, cfg.tags)
+            useGroups -> buildSections(cfg.systems, cfg.groups)
+            else -> cfg.systems
+                .filter { it.talkgroups.isNotEmpty() }
+                .map { sys -> GroupSection(sys.label, sys.talkgroups.map { GroupedTalkgroup(sys, it) }) }
         }
     }
 
@@ -125,7 +132,6 @@ fun SelectorScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
         ) {
             item {
@@ -143,58 +149,24 @@ fun SelectorScreen(
                     },
                 )
             }
-            val systems = config?.systems.orEmpty()
-            when {
-                useTags || useGroups -> {
-                    if (sections.isEmpty()) {
-                        item {
-                            CardPanel { Text("No talkgroups in config yet", color = RdioPalette.TextMuted) }
-                        }
-                    } else {
-                        items(sections, key = { sectionKeyPrefix + it.label }) { section ->
-                            val key = sectionKeyPrefix + section.label
-                            GroupCard(
-                                section = section,
-                                showTagInSubtitle = !useTags,
-                                selection = selection,
-                                expanded = sectionExpanded[key] == true,
-                                onExpand = { sectionExpanded[key] = !(sectionExpanded[key] == true) },
-                                onSectionToggle = { active ->
-                                    vm.toggleGroupSection(
-                                        section.talkgroups.map { it.system.id to it.talkgroup.id },
-                                        active,
-                                    )
-                                },
-                                onTalkgroupToggle = { sysId, tgId, active ->
-                                    vm.toggleTalkgroup(sysId, tgId, active)
-                                },
-                            )
-                        }
-                    }
+            if (sections.isEmpty()) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    CardPanel { Text("No talkgroups in config yet", color = RdioPalette.TextMuted) }
                 }
-
-                systems.isEmpty() -> {
-                    item {
-                        CardPanel { Text("No systems in config yet", color = RdioPalette.TextMuted) }
-                    }
-                }
-
-                else -> {
-                    items(systems, key = { it.id }) { system ->
-                        SystemCard(
-                            system = system,
-                            selection = selection,
-                            expanded = expanded[system.id] == true,
-                            onExpand = { expanded[system.id] = !(expanded[system.id] == true) },
-                            onSystemToggle = { active ->
-                                vm.toggleSystem(system.id, system.talkgroups.map { it.id }, active)
-                            },
-                            onTalkgroupToggle = { tgId, active ->
-                                vm.toggleTalkgroup(system.id, tgId, active)
-                            },
+            }
+            sections.forEach { section ->
+                talkgroupSection(
+                    section = section,
+                    selection = selection,
+                    onSectionToggle = { active ->
+                        vm.toggleGroupSection(
+                            section.talkgroups.map { it.system.id to it.talkgroup.id },
+                            active,
                         )
-                    }
-                }
+                    },
+                    onTalkgroupToggle = vm::toggleTalkgroup,
+                )
             }
         }
     }
@@ -317,172 +289,136 @@ private fun PresetRow(
     }
 }
 
-@Composable
-private fun SystemCard(
-    system: SystemDto,
+private const val TALKGROUPS_PER_ROW = 3
+
+/**
+ * One system, group or tag: a titled panel with every talkgroup as a button
+ * that is green when on and red when off.
+ *
+ * Each row is its own list item, so a system with hundreds of talkgroups only
+ * lays out the rows on screen. [sectionPanel] draws them as one panel.
+ */
+private fun LazyListScope.talkgroupSection(
+    section: GroupSection,
     selection: Map<Int, Map<Int, Boolean>>,
-    expanded: Boolean,
-    onExpand: () -> Unit,
-    onSystemToggle: (Boolean) -> Unit,
-    onTalkgroupToggle: (Int, Boolean) -> Unit,
+    onSectionToggle: (Boolean) -> Unit,
+    onTalkgroupToggle: (Int, Int, Boolean) -> Unit,
 ) {
-    val inner = selection[system.id].orEmpty()
-    val activeCount = system.talkgroups.count { inner[it.id] == true }
-    val tri = when {
-        activeCount == 0 -> ToggleableState.Off
-        activeCount == system.talkgroups.size -> ToggleableState.On
-        else -> ToggleableState.Indeterminate
-    }
-    CardPanel {
+    val rows = section.talkgroups.chunked(TALKGROUPS_PER_ROW)
+    // A group or tag can hold the same label from two systems. Only those
+    // buttons need the system spelled out.
+    val repeated = section.talkgroups.groupingBy { labelOf(it.talkgroup) }.eachCount()
+        .filterValues { it > 1 }.keys
+
+    item {
+        val activeCount = section.talkgroups.count {
+            selection[it.system.id]?.get(it.talkgroup.id) == true
+        }
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onExpand),
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp)
+                .sectionPanel(first = true, last = false)
+                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TriStateCheckbox(
-                state = tri,
-                onClick = { onSystemToggle(tri != ToggleableState.On) },
-                colors = checkboxColors(),
-            )
-            Spacer(Modifier.size(4.dp))
             Column(Modifier.weight(1f)) {
-                Text(system.label, color = RdioPalette.TextMain, fontWeight = FontWeight.SemiBold)
+                Text(section.label, color = RdioPalette.TextMain, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "$activeCount / ${system.talkgroups.size} active",
+                    "$activeCount of ${section.talkgroups.size} on",
                     color = RdioPalette.TextSoft,
-                    style = LocalTextStyle.current.copy(fontSize = 11.sp),
+                    style = LocalTextStyle.current.copy(fontSize = 11.sp, lineHeight = 14.sp),
                 )
             }
-            Icon(
-                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = RdioPalette.TextMuted,
-            )
-        }
-        if (expanded) {
-            Spacer(Modifier.height(4.dp))
-            system.talkgroups.forEach { tg ->
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 32.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val active = inner[tg.id] == true
-                    Checkbox(
-                        checked = active,
-                        onCheckedChange = { onTalkgroupToggle(tg.id, it) },
-                        colors = checkboxColors(),
-                    )
-                    Spacer(Modifier.size(4.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            tg.label.ifBlank { tg.name.ifBlank { "TG ${tg.id}" } },
-                            color = RdioPalette.TextMain,
-                        )
-                        val sub = listOfNotNull(
-                            tg.tag.takeIf { it.isNotBlank() },
-                            tg.group.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) {
-                            Text(
-                                sub,
-                                color = RdioPalette.TextSoft,
-                                style = LocalTextStyle.current.copy(fontSize = 11.sp),
-                            )
-                        }
-                    }
-                }
+            if (section.talkgroups.size > 1) {
+                SectionSwitch("OFF", on = false) { onSectionToggle(false) }
+                SectionSwitch("ON", on = true) { onSectionToggle(true) }
             }
+        }
+    }
+
+    itemsIndexed(rows) { index, row ->
+        val last = index == rows.lastIndex
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .sectionPanel(first = false, last = last)
+                .padding(horizontal = 10.dp)
+                .padding(top = 6.dp, bottom = if (last) 12.dp else 0.dp)
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            row.forEach { item ->
+                val active = selection[item.system.id]?.get(item.talkgroup.id) == true
+                val label = labelOf(item.talkgroup)
+                RdioButton(
+                    label = if (label in repeated) "$label\n${item.system.label}" else label,
+                    onClick = { onTalkgroupToggle(item.system.id, item.talkgroup.id, !active) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .semantics { stateDescription = if (active) "On" else "Off" },
+                    state = if (active) RdioButtonState.On else RdioButtonState.Off,
+                    tone = if (active) RdioClickTone.Deactivate else RdioClickTone.Activate,
+                    minHeight = 48.dp,
+                    pulse = false,
+                )
+            }
+            repeat(TALKGROUPS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
-/**
- * A group or tag section, laid out like [SystemCard] so the two layouts feel
- * the same. The difference is that a section spans systems, so each talkgroup
- * row names its system and the header toggle goes through
- * [ScannerViewModel.toggleGroupSection] rather than the system-scoped path.
- */
+private fun labelOf(tg: TalkgroupDto): String =
+    tg.label.ifBlank { tg.name.ifBlank { "TG ${tg.id}" } }
+
+/** Turns a whole section on or off. */
 @Composable
-private fun GroupCard(
-    section: GroupSection,
-    showTagInSubtitle: Boolean,
-    selection: Map<Int, Map<Int, Boolean>>,
-    expanded: Boolean,
-    onExpand: () -> Unit,
-    onSectionToggle: (Boolean) -> Unit,
-    onTalkgroupToggle: (Int, Int, Boolean) -> Unit,
-) {
-    val activeCount = section.talkgroups.count {
-        selection[it.system.id]?.get(it.talkgroup.id) == true
+private fun SectionSwitch(label: String, on: Boolean, onClick: () -> Unit) {
+    val color = if (on) RdioPalette.Green else RdioPalette.Red
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier
+            .size(width = 52.dp, height = 36.dp)
+            .clip(shape)
+            .background(color.copy(alpha = 0.15f), shape)
+            .border(1.dp, color.copy(alpha = 0.5f), shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = RdioPalette.TextMain,
+            style = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+        )
     }
-    val tri = when {
-        activeCount == 0 -> ToggleableState.Off
-        activeCount == section.talkgroups.size -> ToggleableState.On
-        else -> ToggleableState.Indeterminate
-    }
-    CardPanel {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onExpand),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TriStateCheckbox(
-                state = tri,
-                onClick = { onSectionToggle(tri != ToggleableState.On) },
-                colors = checkboxColors(),
-            )
-            Spacer(Modifier.size(4.dp))
-            Column(Modifier.weight(1f)) {
-                Text(section.label, color = RdioPalette.TextMain, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "$activeCount / ${section.talkgroups.size} active",
-                    color = RdioPalette.TextSoft,
-                    style = LocalTextStyle.current.copy(fontSize = 11.sp),
-                )
-            }
-            Icon(
-                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = RdioPalette.TextMuted,
-            )
-        }
-        if (expanded) {
-            Spacer(Modifier.height(4.dp))
-            section.talkgroups.forEach { item ->
-                val system = item.system
-                val tg = item.talkgroup
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 32.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val active = selection[system.id]?.get(tg.id) == true
-                    Checkbox(
-                        checked = active,
-                        onCheckedChange = { onTalkgroupToggle(system.id, tg.id, it) },
-                        colors = checkboxColors(),
-                    )
-                    Spacer(Modifier.size(4.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            tg.label.ifBlank { tg.name.ifBlank { "TG ${tg.id}" } },
-                            color = RdioPalette.TextMain,
-                        )
-                        // The section header already states the dimension being
-                        // grouped on, so show the other one — plus the system,
-                        // which matters here because a section mixes systems.
-                        val sub = listOfNotNull(
-                            system.label.takeIf { it.isNotBlank() },
-                            (if (showTagInSubtitle) tg.tag else tg.group).takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) {
-                            Text(
-                                sub,
-                                color = RdioPalette.TextSoft,
-                                style = LocalTextStyle.current.copy(fontSize = 11.sp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+}
+
+/**
+ * Draws this item's slice of a bordered, rounded panel that spans several
+ * list items: the full outline is drawn past the edges that continue into the
+ * next item, and clipped off there.
+ */
+private fun Modifier.sectionPanel(first: Boolean, last: Boolean): Modifier = drawBehind {
+    val radius = 14.dp.toPx()
+    val line = 1.dp.toPx()
+    val above = if (first) 0f else radius * 2
+    val below = if (last) 0f else radius * 2
+    clipRect {
+        drawRoundRect(
+            color = RdioPalette.BgElevated,
+            topLeft = Offset(0f, -above),
+            size = Size(size.width, size.height + above + below),
+            cornerRadius = CornerRadius(radius),
+        )
+        drawRoundRect(
+            color = RdioPalette.BorderSubtle,
+            topLeft = Offset(line / 2, line / 2 - above),
+            size = Size(size.width - line, size.height - line + above + below),
+            cornerRadius = CornerRadius(radius),
+            style = Stroke(line),
+        )
     }
 }
 

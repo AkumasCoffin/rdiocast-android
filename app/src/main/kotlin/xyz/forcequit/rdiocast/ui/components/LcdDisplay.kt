@@ -110,6 +110,7 @@ fun StatusBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.size(12.dp))
         if (dualLed) {
             DualLedIndicator(
                 color1 = ledColor,

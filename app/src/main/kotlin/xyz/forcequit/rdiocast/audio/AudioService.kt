@@ -239,10 +239,10 @@ class AudioService : MediaSessionService() {
         )
         val title = "Rdiocast"
         val body = when (state) {
-            is ConnectionState.Connected -> "Listening to live feed"
+            is ConnectionState.Connected -> "Connected"
             is ConnectionState.Authenticating -> "Authenticating…"
             is ConnectionState.Connecting -> "Connecting…"
-            else -> "Listening to live feed"
+            else -> "Reconnecting…"
         }
         return NotificationCompat.Builder(this, LISTENING_CHANNEL_ID)
             .setContentTitle(title)

@@ -158,6 +158,14 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var hadLiveSession = false
 
+    /**
+     * Whether the next [ConnectionState.Connected] should open the live feed.
+     * Set when the listener picks a server, or when a dropped connection
+     * takes them off the feed. Otherwise a reconnect in the background would
+     * pull them off the connection screen they went back to.
+     */
+    var openFeedOnConnect = false
+
     init {
         viewModelScope.launch {
             _serverUrl.value = rdioApp.settings.serverUrl.first()
@@ -207,12 +215,14 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         // retry intent so we don't immediately reconnect against the user's
         // wishes when the activity next resumes.
         hadLiveSession = false
+        openFeedOnConnect = false
         repo.disconnect()
         player.stopAndClear()
     }
 
     fun connectProfile(profile: ConnectionProfileDto) {
         Log.d(TAG, "connectProfile: id=${profile.id}, name='${profile.name}', currentState=${state.value}")
+        openFeedOnConnect = true
         viewModelScope.launch {
             // Tear down all per-session state from the previous profile before
             // opening the new socket. The system / talkgroup IDs that hold,
@@ -225,6 +235,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             repo.releaseHold()
             repo.setPaused(false)
             repo.clearAvoids()
+            repo.resetLivefeed()
             // Drop cached transcripts so a row from the new server can't
             // accidentally pick up the old server's text under a colliding
             // call id.
@@ -284,25 +295,13 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun toggleSystem(system: Int, talkgroupIds: List<Int>, active: Boolean) {
-        viewModelScope.launch {
-            repo.updateSelection { current ->
-                current.toMutableMap().also {
-                    it[system] = talkgroupIds.associateWith { active }
-                }
-            }
-        }
-    }
-
     /**
      * Flips every talkgroup of a selector section at once.
      *
-     * Deliberately not built on [toggleSystem]: a group or tag section holds
-     * only some of a system's talkgroups, and toggleSystem replaces that
-     * system's whole entry — it would clobber the talkgroups belonging to
-     * other sections. Everything goes through a single updateSelection so the
-     * section becomes one persisted write and one livefeed frame instead of
-     * one per talkgroup.
+     * A section may hold only some of a system's talkgroups, so the others in
+     * that system are left as they are. Everything goes through a single
+     * updateSelection, so the section is one persisted write and one livefeed
+     * frame instead of one per talkgroup.
      */
     fun toggleGroupSection(pairs: List<Pair<Int, Int>>, active: Boolean) {
         if (pairs.isEmpty()) return

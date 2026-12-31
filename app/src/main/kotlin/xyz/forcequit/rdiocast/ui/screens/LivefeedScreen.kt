@@ -28,6 +28,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +77,7 @@ fun LivefeedScreen(
     vm: ScannerViewModel,
     onOpenSelector: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenConnections: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
@@ -137,7 +140,7 @@ fun LivefeedScreen(
             dualLed = config?.dualLed == true,
             ledColor2 = ledColor(led2Name),
             wigWag = config?.wigWagLed == true,
-            onSwitchConnection = { vm.disconnect() },
+            onSwitchConnection = onOpenConnections,
             connectionLabel = activeProfileName ?: "Connections",
         )
 
@@ -438,17 +441,21 @@ private fun HistoryTable(
     val listState = rememberLazyListState()
     val topId = history.firstOrNull()?.call?.id
 
-    // Stick to the top when a new call arrives, but only if the user
-    // hadn't scrolled away. Without this LazyColumn anchors to the
-    // previously-visible key, so a new call silently lands offscreen
-    // above the viewport and the user sees a stale top row.
-    LaunchedEffect(topId) {
-        if (topId != null &&
-            listState.firstVisibleItemIndex <= 1 &&
-            listState.firstVisibleItemScrollOffset < 64
-        ) {
-            listState.scrollToItem(0)
+    // Stay on the newest call unless the user has scrolled down. Whether we
+    // follow is decided only when a scroll ends: LazyColumn keeps its place by
+    // item key, so checking the position as calls arrive loses the top when
+    // several land close together.
+    var followTop by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                followTop = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset < 64
+            }
         }
+    }
+    LaunchedEffect(topId) {
+        if (followTop) listState.requestScrollToItem(0)
     }
 
     LazyColumn(

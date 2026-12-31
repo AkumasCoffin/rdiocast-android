@@ -79,7 +79,8 @@ class RdioRepository(
     private val _paused = MutableStateFlow(false)
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
-    private val _livefeedEnabled = MutableStateFlow(true)
+    /** Off until the listener turns it on: connecting alone does not start calls. */
+    private val _livefeedEnabled = MutableStateFlow(false)
     val livefeedEnabled: StateFlow<Boolean> = _livefeedEnabled.asStateFlow()
 
     private val _avoided = MutableStateFlow<Set<Pair<Int, Int>>>(emptySet())
@@ -309,11 +310,6 @@ class RdioRepository(
             accessCode = profile.accessCode.trim(),
             profileId = profile.id,
         )
-        // Reset livefeed-on as part of the per-session state so a profile
-        // switch can't inherit profile-A's "off" toggle — otherwise
-        // AudioService would silently drop every incoming call on the new
-        // profile while the LIVE FEED button flips active via the LFM ack.
-        _livefeedEnabled.value = true
         client.connect(
             RdioCredentials(
                 profile.serverUrl.trim(),
@@ -378,6 +374,15 @@ class RdioRepository(
 
     fun setPaused(value: Boolean) {
         _paused.value = value
+    }
+
+    /**
+     * Puts the livefeed back to off for a newly chosen server. Automatic
+     * reconnects do not call this, so a dropped connection comes back with
+     * the livefeed as the listener left it.
+     */
+    fun resetLivefeed() {
+        _livefeedEnabled.value = false
     }
 
     /** Toggles the livefeed subscription without closing the WebSocket. */

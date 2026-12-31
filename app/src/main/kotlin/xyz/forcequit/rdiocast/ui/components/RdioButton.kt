@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
@@ -50,6 +51,10 @@ fun RdioButton(
     state: RdioButtonState = RdioButtonState.Default,
     enabled: Boolean = true,
     tone: RdioClickTone = RdioClickTone.Click,
+    minHeight: Dp = 56.dp,
+    // Off for screens that show dozens of small buttons: every LED would
+    // otherwise redraw on every frame, and its glow would sit on the label.
+    pulse: Boolean = true,
 ) {
     val sound = LocalClickSound.current
     val wrappedOnClick: () -> Unit = {
@@ -81,7 +86,7 @@ fun RdioButton(
 
     Box(
         modifier = modifier
-            .heightIn(min = 56.dp)
+            .heightIn(min = minHeight)
             .defaultMinSize(minWidth = 80.dp)
             .clip(shape)
             .background(bgBrush, shape)
@@ -102,13 +107,13 @@ fun RdioButton(
             ),
         )
         if (state != RdioButtonState.Default) {
-            LedCorner(color = ledColorFor(state))
+            LedCorner(color = ledColorFor(state), pulse = if (pulse) ledPulse() else null)
         }
     }
 }
 
 @Composable
-private fun BoxScope.LedCorner(color: Color) {
+private fun ledPulse(): Float {
     val pulse by rememberInfiniteTransition(label = "led").animateFloat(
         initialValue = 0.55f,
         targetValue = 1f,
@@ -118,6 +123,21 @@ private fun BoxScope.LedCorner(color: Color) {
         ),
         label = "led-pulse",
     )
+    return pulse
+}
+
+@Composable
+private fun BoxScope.LedCorner(color: Color, pulse: Float?) {
+    if (pulse == null) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(6.dp)
+                .background(color, CircleShape),
+        )
+        return
+    }
     Box(
         Modifier
             .align(Alignment.TopEnd)

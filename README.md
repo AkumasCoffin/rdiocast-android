@@ -113,8 +113,10 @@ Replace either drawable with your own vector and the launcher / notification
    - `http://1.2.3.4:3000` → upgrades to `ws://…`
    - `ws://…` / `wss://…` passed through as-is
 3. If the server is restricted, enter the access code. Stored in DataStore.
-4. The Live Feed screen plays incoming calls. Tap the ⚙ icon to pick which
-   systems/talkgroups to subscribe to.
+4. Turn on LIVE FEED to play incoming calls. It is off after connecting.
+   SELECT TG picks which systems/talkgroups to subscribe to.
+5. Going back to the connection screen keeps you connected. DISCONNECT, or
+   connecting to another server, ends the session.
 
 ## Project layout
 
