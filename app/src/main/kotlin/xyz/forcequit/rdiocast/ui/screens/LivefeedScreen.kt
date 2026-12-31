@@ -2,6 +2,7 @@ package xyz.forcequit.rdiocast.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,9 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +35,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import xyz.forcequit.rdiocast.audio.QueuedCall
-import xyz.forcequit.rdiocast.data.client.ConnectionState
 import xyz.forcequit.rdiocast.data.protocol.CallDto
 import xyz.forcequit.rdiocast.data.protocol.ConfigDto
 import xyz.forcequit.rdiocast.data.protocol.SystemDto
@@ -56,8 +60,9 @@ import xyz.forcequit.rdiocast.data.protocol.TalkgroupDto
 import xyz.forcequit.rdiocast.data.repository.HoldState
 import xyz.forcequit.rdiocast.ui.ScannerViewModel
 import xyz.forcequit.rdiocast.ui.components.LcdBigText
+import xyz.forcequit.rdiocast.ui.components.callTitle
+import xyz.forcequit.rdiocast.ui.components.ledTextColor
 import xyz.forcequit.rdiocast.ui.components.LcdPanel
-import xyz.forcequit.rdiocast.ui.components.LcdRow
 import xyz.forcequit.rdiocast.ui.components.LcdSpacerSmall
 import xyz.forcequit.rdiocast.ui.components.LcdText
 import xyz.forcequit.rdiocast.ui.components.RdioButton
@@ -79,14 +84,12 @@ fun LivefeedScreen(
     onOpenSearch: () -> Unit,
     onOpenConnections: () -> Unit,
 ) {
-    val state by vm.state.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     val playing by vm.playing.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val paused by vm.paused.collectAsStateWithLifecycle()
     val held by vm.held.collectAsStateWithLifecycle()
-    val listeners by vm.listeners.collectAsStateWithLifecycle()
     val active by vm.livefeedActive.collectAsStateWithLifecycle()
     val livefeedEnabled by vm.livefeedEnabled.collectAsStateWithLifecycle()
     val avoided by vm.avoided.collectAsStateWithLifecycle()
@@ -99,7 +102,6 @@ fun LivefeedScreen(
     val autoJumpThreshold by vm.autoJumpThreshold.collectAsStateWithLifecycle()
 
     val branding = config?.branding?.takeIf { it.isNotBlank() } ?: "Rdiocast"
-    val showListeners = config?.showListenersCount == true
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val lastProfileId by vm.lastProfileId.collectAsStateWithLifecycle()
     val activeProfileName = remember(profiles, lastProfileId) {
@@ -123,9 +125,9 @@ fun LivefeedScreen(
         modifier = Modifier
             .fillMaxSize()
             .widthIn(max = 640.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .padding(horizontal = 16.dp)
+            .padding(top = 20.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Talkgroup color wins over the system's, matching the webapp. The
         // second color resolves the same way and falls back to the first, so
@@ -176,58 +178,157 @@ fun LivefeedScreen(
             }
         }
 
-        LcdPanel(Modifier.fillMaxWidth()) {
-            DisplayRows(
-                now = now,
-                timeFmt = timeFmt,
-                dateFmt = dateFmt,
-                linked = state is ConnectionState.Connected,
-                listeners = listeners,
-                showListeners = showListeners,
-                queueSize = queue.size,
-                delayMs = delayMs,
-                jumpFlashMs = jumpFlashMs,
-                playing = playing,
-                config = config,
-                system = currentSys,
-                talkgroup = currentTg,
-                held = held,
-                transcript = activeTranscript,
-            )
-            Spacer(Modifier.height(10.dp))
-            HistoryTable(
-                history = history,
-                timeFmt = timeFmt,
-                currentId = playing?.call?.id,
-                transcripts = transcripts,
-            )
+        LcdPanel(Modifier.fillMaxWidth().weight(1f)) {
+            val currentCall: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth()) {
+                    DisplayRows(
+                        now = now,
+                        timeFmt = timeFmt,
+                        dateFmt = dateFmt,
+                        queueSize = queue.size,
+                        delayMs = delayMs,
+                        jumpFlashMs = jumpFlashMs,
+                        playing = playing,
+                        system = currentSys,
+                        talkgroup = currentTg,
+                        held = held,
+                        transcript = activeTranscript,
+                    )
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                if (maxHeight < 420.dp) {
+                    // Landscape or a small window: the current call scrolls
+                    // with the list, or the list would have no room left.
+                    HistoryList(history, timeFmt, playing?.call?.id, config, transcripts, Modifier.fillMaxSize(), currentCall)
+                } else {
+                    val currentMax = maxHeight * 0.65f
+                    Column(Modifier.fillMaxSize()) {
+                        // A very long transcript scrolls here instead of
+                        // pushing the call list off the screen.
+                        Box(Modifier.heightIn(max = currentMax).verticalScroll(rememberScrollState())) {
+                            currentCall()
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        HistoryList(history, timeFmt, playing?.call?.id, config, transcripts, Modifier.weight(1f))
+                    }
+                }
+            }
         }
 
         val hasCallContext = playing != null || history.isNotEmpty()
-        ControlGrid(
+        val liveState = when {
+            !livefeedEnabled -> RdioButtonState.Off
+            active -> RdioButtonState.On
+            else -> RdioButtonState.Partial
+        }
+        var showControls by rememberSaveable { mutableStateOf(false) }
+        QuickBar(
+            liveState = liveState,
             livefeedEnabled = livefeedEnabled,
-            livefeedActive = active,
             paused = paused,
-            held = held,
-            hasPlaying = playing != null,
-            hasCallContext = hasCallContext,
-            anyAvoided = avoided.isNotEmpty(),
-            autoJump = autoJump,
-            autoJumpSuspended = autoJump && held != HoldState.None,
-            autoJumpThreshold = autoJumpThreshold,
             onLiveFeed = vm::toggleLivefeed,
-            onHoldSys = vm::holdSystem,
-            onHoldTg = vm::holdTalkgroup,
-            onReplay = vm::replayLast,
-            onSkip = vm::skip,
-            onAvoid = vm::avoidCurrent,
             onPause = vm::togglePause,
-            onSelectTg = onOpenSelector,
-            onSearch = onOpenSearch,
-            onClearAvoids = vm::clearAvoids,
-            onAutoJump = vm::toggleAutoJump,
-            onAutoJumpThreshold = vm::setAutoJumpThreshold,
+            onSkip = vm::skip,
+            onMore = { showControls = true },
         )
+
+        if (showControls) ControlsSheet(onDismiss = { showControls = false }) {
+            ControlGrid(
+                livefeedEnabled = livefeedEnabled,
+                liveState = liveState,
+                paused = paused,
+                held = held,
+                hasCallContext = hasCallContext,
+                anyAvoided = avoided.isNotEmpty(),
+                autoJump = autoJump,
+                autoJumpSuspended = autoJump && held != HoldState.None,
+                autoJumpThreshold = autoJumpThreshold,
+                onLiveFeed = vm::toggleLivefeed,
+                onHoldSys = vm::holdSystem,
+                onHoldTg = vm::holdTalkgroup,
+                onReplay = vm::replayLast,
+                onSkip = vm::skip,
+                onAvoid = vm::avoidCurrent,
+                onPause = vm::togglePause,
+                onSelectTg = { showControls = false; onOpenSelector() },
+                onSearch = { showControls = false; onOpenSearch() },
+                onClearAvoids = vm::clearAvoids,
+                onAutoJump = vm::toggleAutoJump,
+                onAutoJumpThreshold = vm::setAutoJumpThreshold,
+            )
+        }
+    }
+}
+
+/** The controls people reach for most, always on screen. MORE opens the rest. */
+@Composable
+private fun QuickBar(
+    liveState: RdioButtonState,
+    livefeedEnabled: Boolean,
+    paused: Boolean,
+    onLiveFeed: () -> Unit,
+    onPause: () -> Unit,
+    onSkip: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val m = Modifier.weight(1f)
+        // Four across is narrow, so no glow: it would cover the labels.
+        LiveFeedButton(liveState, livefeedEnabled, onLiveFeed, m, pulse = false)
+        PauseButton(paused, onPause, m, pulse = false)
+        RdioButton(label = "SKIP\nNEXT", onClick = onSkip, modifier = m, tone = RdioClickTone.Activate)
+        RdioButton(label = "MORE", onClick = onMore, modifier = m, accent = true)
+    }
+}
+
+@Composable
+private fun LiveFeedButton(
+    state: RdioButtonState,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    pulse: Boolean = true,
+) {
+    RdioButton(
+        label = "LIVE\nFEED",
+        onClick = onClick,
+        modifier = modifier,
+        state = state,
+        tone = if (enabled) RdioClickTone.Deactivate else RdioClickTone.Activate,
+        pulse = pulse,
+    )
+}
+
+@Composable
+private fun PauseButton(paused: Boolean, onClick: () -> Unit, modifier: Modifier, pulse: Boolean = true) {
+    RdioButton(
+        label = "PAUSE",
+        onClick = onClick,
+        modifier = modifier,
+        state = if (paused) RdioButtonState.On else RdioButtonState.Off,
+        tone = if (paused) RdioClickTone.Activate else RdioClickTone.Deactivate,
+        pulse = pulse,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ControlsSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = RdioPalette.BgElevated,
+        contentColor = RdioPalette.TextMain,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
+        ) {
+            content()
+        }
     }
 }
 
@@ -236,42 +337,29 @@ private fun DisplayRows(
     now: Long,
     timeFmt: SimpleDateFormat,
     dateFmt: SimpleDateFormat,
-    linked: Boolean,
-    listeners: Int,
-    showListeners: Boolean,
     queueSize: Int,
     delayMs: Long,
     jumpFlashMs: Long,
     playing: QueuedCall?,
-    config: ConfigDto?,
     system: SystemDto?,
     talkgroup: TalkgroupDto?,
     held: HoldState,
     transcript: String?,
 ) {
     val call: CallDto? = playing?.call
-    val rightTop = buildString {
-        when {
-            !linked -> append("NO LINK")
-            showListeners -> append("L: $listeners")
-        }
-    }
-
-    LcdRow(left = timeFmt.format(Date(now)), right = "Queue: $queueSize")
-    val delayText = formatDelayMs(delayMs)
-    if (delayText.isNotEmpty()) {
-        val removedText = formatDelayMs(jumpFlashMs)
-        Row(
-            Modifier.fillMaxWidth().height(16.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        LcdText(timeFmt.format(Date(now)), modifier = Modifier.weight(1f))
+        LcdText("Queue: $queueSize")
+        val delayText = formatDelayMs(delayMs)
+        if (delayText.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
             LcdText(
                 text = "Delay: $delayText",
                 size = 12f,
                 weight = FontWeight.SemiBold,
                 color = RdioPalette.Accent,
             )
+            val removedText = formatDelayMs(jumpFlashMs)
             if (removedText.isNotEmpty()) {
                 Spacer(Modifier.width(6.dp))
                 LcdText(
@@ -284,45 +372,51 @@ private fun DisplayRows(
         }
     }
     LcdSpacerSmall()
-    LcdRow(
-        left = system?.label ?: "—",
-        right = talkgroup?.tag ?: "",
-        muted = call == null,
-    )
-    LcdRow(
-        left = talkgroup?.label ?: (call?.let { "TG ${it.talkgroup}" } ?: "—"),
-        right = call?.dateTime?.let { iso ->
-            val parsed = parseIso(iso)
-            if (parsed != null) "${dateFmt.format(parsed)}  ${timeFmt.format(parsed)}" else ""
-        } ?: "",
-        muted = call == null,
-    )
-    LcdBigText(talkgroup?.name?.ifBlank { null } ?: talkgroup?.label ?: "Idle")
-    LcdRow(
-        left = "F: ${formatFrequency(call?.frequency)}",
-        right = "TGID: ${call?.talkgroup ?: 0}",
-    )
-    LcdRow(
-        left = "E: 0  S: 0",
-        right = call?.source?.let { "UID: $it" } ?: "",
-    )
+    // Current call: system tag (in the call's LED colour) and hold/patch flags,
+    // then the name on its own line, then the short label, tag and time.
+    val callColor = ledColor(talkgroup?.led ?: system?.led)
     Row(
-        Modifier.fillMaxWidth().height(18.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().heightIn(min = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
     ) {
+        Box(Modifier.weight(1f)) {
+            SystemTag(
+                label = system?.label ?: playing?.systemLabel ?: call?.let { "System ${it.system}" } ?: "—",
+                color = if (call == null) RdioPalette.TextMuted else callColor,
+            )
+        }
         if (held is HoldState.Talkgroup || held is HoldState.System) {
             HoldFlag(text = if (held is HoldState.System) "HOLD SYS" else "HOLD TG")
         }
-        if (call?.patches?.isNotEmpty() == true) {
-            Spacer(Modifier.fillMaxWidth(0f))
-            HoldFlag(text = "PATCH")
-        }
+        if (call?.patches?.isNotEmpty() == true) HoldFlag(text = "PATCH")
     }
+    Spacer(Modifier.height(4.dp))
+    val shortLabel = talkgroup?.label ?: playing?.talkgroupLabel ?: call?.let { "TG ${it.talkgroup}" }
+    LcdBigText(
+        talkgroup?.name?.ifBlank { null } ?: playing?.talkgroupName?.ifBlank { null } ?: shortLabel ?: "Idle",
+    )
+    val callTime = call?.dateTime?.let(::parseIso)
+        ?.let { "${dateFmt.format(it)} ${timeFmt.format(it)}" }
+    LcdText(
+        text = listOfNotNull(shortLabel, talkgroup?.tag, callTime)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .ifEmpty { "—" },
+        size = 13f,
+        muted = true,
+        maxLines = Int.MAX_VALUE,
+    )
     LcdSpacerSmall()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        StatBox("FREQ", formatFrequency(call?.frequency), Modifier.weight(1f))
+        StatBox("TGID", "${call?.talkgroup ?: 0}", Modifier.weight(1f))
+        StatBox("UID", call?.source?.toString() ?: "—", Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(10.dp))
     TranscriptPanel(
         transcript = transcript,
-        ledColor = ledColor(talkgroup?.led ?: system?.led),
+        ledColor = callColor,
     )
 }
 
@@ -386,11 +480,46 @@ private fun TranscriptPanel(
     }
 }
 
+/** System name as a small tag tinted with the call's LED colour. */
+@Composable
+private fun SystemTag(label: String, color: Color) {
+    val shape = RoundedCornerShape(5.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(color.copy(alpha = 0.11f))
+            .border(1.dp, color.copy(alpha = 0.47f), shape)
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+    ) {
+        LcdText(
+            text = label,
+            size = 11f,
+            weight = FontWeight.Medium,
+            color = ledTextColor(color),
+            maxLines = Int.MAX_VALUE,
+        )
+    }
+}
+
+@Composable
+private fun StatBox(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(CardFill)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        LcdText(text = label, size = 9.5f, muted = true, lineHeight = 13f)
+        LcdText(text = value, size = 12.5f, lineHeight = 17f)
+    }
+}
+
+private val CardFill = Color(0x0AFFFFFF)
+
 @Composable
 private fun HoldFlag(text: String) {
     Box(
         Modifier
-            .padding(start = 6.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(Color(0x4DEF4444))
             .border(width = 1.dp, color = Color(0x80EF4444), shape = RoundedCornerShape(4.dp))
@@ -406,38 +535,15 @@ private fun HoldFlag(text: String) {
 }
 
 @Composable
-private fun HistoryTable(
+private fun HistoryList(
     history: List<QueuedCall>,
     timeFmt: SimpleDateFormat,
     currentId: Long?,
-    transcripts: Map<Long, String> = emptyMap(),
+    config: ConfigDto?,
+    transcripts: Map<Long, String>,
+    modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        // Name column gets the biggest share — talkgroup-name strings
-        // ("South Eastern Zone | Rescue") are typically 2–4× longer than
-        // the abbreviated System / Talkgroup labels.
-        LcdHeader("Time", weight = 0.22f)
-        LcdHeader("System", weight = 0.20f)
-        LcdHeader("Talkgroup", weight = 0.20f)
-        LcdHeader("Name", weight = 0.38f)
-    }
-    Spacer(Modifier.height(2.dp))
-    if (history.isEmpty()) {
-        Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            LcdText(text = "—", size = 11f, muted = true)
-        }
-        return
-    }
-    // Bounded LazyColumn so the history box never grows tall enough to
-    // push the control grid below the fold — the user scrolls within
-    // this box to reach older calls. heightIn(max) is required for
-    // LazyColumn nested inside the outer screen's verticalScroll
-    // (Compose would otherwise complain about infinity height
-    // constraints). ~5 rows visible without their transcript snippets;
-    // fewer when snippets push row heights up.
     val listState = rememberLazyListState()
     val topId = history.firstOrNull()?.call?.id
 
@@ -460,9 +566,8 @@ private fun HistoryTable(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .heightIn(max = 220.dp)
             .drawWithContent {
                 drawContent()
                 // Custom scrollbar: only paint when content overflows.
@@ -497,11 +602,22 @@ private fun HistoryTable(
                     cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f),
                 )
             },
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
+        if (header != null) {
+            // Same room for the scrollbar as the cards below.
+            item(key = "current") { Box(Modifier.padding(end = 7.dp)) { header() } }
+        }
+        if (history.isEmpty()) {
+            item(key = "empty") { LcdText(text = "No calls yet", size = 12f, muted = true) }
+        }
         items(history, key = { it.call.id }) { item ->
-            HistoryRow(
+            val system = config?.systems?.firstOrNull { it.id == item.call.system }
+            val talkgroup = system?.talkgroups?.firstOrNull { it.id == item.call.talkgroup }
+            HistoryCard(
                 item = item,
                 timeFmt = timeFmt,
+                color = ledColor(talkgroup?.led ?: system?.led),
                 replaying = currentId != null && item.call.id == currentId,
                 transcripts = transcripts,
             )
@@ -509,98 +625,68 @@ private fun HistoryTable(
     }
 }
 
+/** One past call: LED-coloured edge, system tag and time, then the name with
+ *  its short label, then the transcript. Everything wraps, nothing is cut off. */
 @Composable
-private fun HistoryRow(
+private fun HistoryCard(
     item: QueuedCall,
     timeFmt: SimpleDateFormat,
+    color: Color,
     replaying: Boolean,
     transcripts: Map<Long, String>,
 ) {
-    val rowBackground = if (replaying) Color(0x22F97316) else Color.Transparent
-    // Was height(22.dp) — too short once the Name column wraps. Use a min
-    // height so single-line rows still look uniform but a long talkgroup
-    // name can grow the row vertically.
-    Row(
+    val label = item.talkgroupLabel ?: "TG ${item.call.talkgroup}"
+    val name = item.talkgroupName?.ifBlank { null } ?: label
+    val transcript = (transcripts[item.call.id]?.takeIf { it.isNotBlank() } ?: item.call.transcript)
+        ?.trim().orEmpty()
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 22.dp)
-            .background(rowBackground)
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Top,
+            // Room for the scrollbar.
+            .padding(end = 7.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (replaying) Color(0x22F97316) else CardFill)
+            .drawWithContent {
+                drawContent()
+                drawRect(color, size = Size(3.dp.toPx(), size.height))
+            }
+            .padding(start = 12.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        val ts = parseIso(item.call.dateTime)?.let(timeFmt::format).orEmpty()
-        HistoryCell(ts, weight = 0.22f, highlight = replaying)
-        HistoryCell(item.systemLabel ?: "${item.call.system}", weight = 0.20f, highlight = replaying)
-        HistoryCell(item.talkgroupLabel ?: "${item.call.talkgroup}", weight = 0.20f, highlight = replaying)
-        HistoryCell(
-            item.talkgroupName?.ifBlank { null }
-                ?: item.call.frequency?.let { formatFrequency(it) }
-                ?: "",
-            weight = 0.38f,
-            highlight = replaying,
-            // Talkgroup names like "South Eastern Zone | Rescue" used to
-            // ellipsize at one line; unbounded here so the full name shows
-            // and the row grows to fit.
-            maxLines = Int.MAX_VALUE,
-        )
-    }
-    val historyTranscript = transcripts[item.call.id]?.takeIf { it.isNotBlank() }
-        ?: item.call.transcript
-    historyTranscript?.trim()?.takeIf { it.isNotBlank() }?.let { snippet ->
         Row(
-            Modifier
-                .fillMaxWidth()
-                .background(rowBackground)
-                .padding(start = 6.dp, end = 6.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // No maxLines cap — show the full transcript snippet under the
-            // row so the user can read everything without opening Search.
+            Box(Modifier.weight(1f)) {
+                SystemTag(item.systemLabel ?: "System ${item.call.system}", color)
+            }
+            LcdText(
+                text = parseIso(item.call.dateTime)?.let(timeFmt::format).orEmpty(),
+                size = 11f,
+                muted = true,
+            )
+        }
+        Text(
+            text = callTitle(name, label),
+            color = if (replaying) RdioPalette.Accent else RdioPalette.TextMain,
+            style = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+        )
+        if (transcript.isNotEmpty()) {
             Text(
-                text = snippet,
+                text = transcript,
                 color = if (replaying) RdioPalette.Accent.copy(alpha = 0.85f) else RdioPalette.TextMuted,
-                style = TextStyle(
-                    fontSize = 10.5.sp,
-                    lineHeight = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                ),
+                style = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp),
             )
         }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.LcdHeader(label: String, weight: Float) {
-    Box(Modifier.weight(weight)) {
-        LcdText(text = label.uppercase(), size = 10f, muted = true, weight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.HistoryCell(
-    text: String,
-    weight: Float,
-    highlight: Boolean,
-    maxLines: Int = 1,
-) {
-    Box(Modifier.weight(weight)) {
-        LcdText(
-            text = text,
-            size = 11f,
-            weight = if (highlight) FontWeight.Bold else FontWeight.Normal,
-            color = if (highlight) RdioPalette.Accent else RdioPalette.TextMain,
-            maxLines = maxLines,
-        )
-    }
-}
-
-@Composable
 private fun ControlGrid(
     livefeedEnabled: Boolean,
-    livefeedActive: Boolean,
+    liveState: RdioButtonState,
     paused: Boolean,
     held: HoldState,
-    hasPlaying: Boolean,
     hasCallContext: Boolean,
     anyAvoided: Boolean,
     autoJump: Boolean,
@@ -628,23 +714,9 @@ private fun ControlGrid(
         }
     }
 
-    val liveState = when {
-        !livefeedEnabled -> RdioButtonState.Off
-        livefeedActive -> RdioButtonState.On
-        else -> RdioButtonState.Partial
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         row(listOf(
-            { m ->
-                RdioButton(
-                    label = "LIVE\nFEED",
-                    onClick = onLiveFeed,
-                    modifier = m,
-                    state = liveState,
-                    tone = if (livefeedEnabled) RdioClickTone.Deactivate else RdioClickTone.Activate,
-                )
-            },
+            { m -> LiveFeedButton(liveState, livefeedEnabled, onLiveFeed, m) },
             { m ->
                 RdioButton(
                     label = "HOLD\nSYS",
@@ -696,15 +768,7 @@ private fun ControlGrid(
         ))
         row(listOf(
             { m -> RdioButton(label = "SEARCH\nCALL", onClick = onSearch, modifier = m) },
-            { m ->
-                RdioButton(
-                    label = "PAUSE",
-                    onClick = onPause,
-                    modifier = m,
-                    state = if (paused) RdioButtonState.On else RdioButtonState.Off,
-                    tone = if (paused) RdioClickTone.Activate else RdioClickTone.Deactivate,
-                )
-            },
+            { m -> PauseButton(paused, onPause, m) },
             { m -> RdioButton(label = "SELECT\nTG", onClick = onSelectTg, modifier = m) },
         ))
         // Auto-jump toggle + threshold slider. Off = red, suspended-by-hold =

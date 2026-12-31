@@ -97,8 +97,12 @@ class AudioService : MediaSessionService() {
         ) { state, playing -> state to playing }
             .distinctUntilChanged()
             .onEach { (state, playing) ->
-                if (foregroundActive && !playing) {
-                    refreshListeningNotification(state)
+                when {
+                    playing -> Unit
+                    // Nothing to show once the session is over. Without this
+                    // the notification stayed up after a disconnect.
+                    state.isIdle() -> stopListeningForeground()
+                    foregroundActive -> refreshListeningNotification(state)
                 }
             }
             .launchIn(scope)
@@ -178,6 +182,9 @@ class AudioService : MediaSessionService() {
                 val app = application as RdioApplication
                 val state = app.repository.state.value
                 startListeningForeground(state)
+                // Disconnected again before this intent arrived. Android still
+                // requires the startForeground call above.
+                if (state.isIdle()) stopListeningForeground()
             }
             ACTION_EXIT_FG -> stopListeningForeground()
         }
@@ -242,7 +249,8 @@ class AudioService : MediaSessionService() {
             is ConnectionState.Connected -> "Connected"
             is ConnectionState.Authenticating -> "Authenticating…"
             is ConnectionState.Connecting -> "Connecting…"
-            else -> "Reconnecting…"
+            is ConnectionState.Error -> "Reconnecting…"
+            else -> "Not connected"
         }
         return NotificationCompat.Builder(this, LISTENING_CHANNEL_ID)
             .setContentTitle(title)
@@ -281,18 +289,29 @@ class AudioService : MediaSessionService() {
         }
     }
 
+    /** No session and no retry pending, unlike [ConnectionState.Error]. */
+    private fun ConnectionState.isIdle(): Boolean = when (this) {
+        ConnectionState.Disconnected,
+        ConnectionState.AuthFailed,
+        ConnectionState.Expired,
+        ConnectionState.TooMany -> true
+        else -> false
+    }
+
     private fun stopListeningForeground() {
-        if (!foregroundActive) {
-            Log.d(TAG, "stopListeningForeground: skip — not currently foreground")
-            return
+        if (foregroundActive) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                Log.i(TAG, "stopListeningForeground: OK")
+            } catch (t: Throwable) {
+                Log.w(TAG, "stopListeningForeground FAILED: ${t.message}", t)
+            }
+            foregroundActive = false
         }
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            Log.i(TAG, "stopListeningForeground: OK")
-        } catch (t: Throwable) {
-            Log.w(TAG, "stopListeningForeground FAILED: ${t.message}", t)
-        }
-        foregroundActive = false
+        // stopForeground only removes the notification the service is currently
+        // foreground with. After a call has played that is Media3's, so ours
+        // has to be cancelled by id or it is left behind.
+        getSystemService<NotificationManager>()?.cancel(LISTENING_NOTIFICATION_ID)
     }
 
     /** Updates the existing Listening notification's text in place. Safe to

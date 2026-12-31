@@ -115,7 +115,12 @@ class CallPlayer(private val context: Context) {
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            _playing.value?.let { recordHistory(it) }
+            // After a quiet spell this can arrive once the new call is already
+            // marked as playing. That call hasn't been heard yet, so it must
+            // not go into the history.
+            _playing.value
+                ?.takeIf { it.file.nameWithoutExtension != mediaItem?.mediaId }
+                ?.let { recordHistory(it) }
             updatePlayingAndQueue()
             cleanupPastItems()
             mediaItem?.let { maybePlayAlertFor(it) }

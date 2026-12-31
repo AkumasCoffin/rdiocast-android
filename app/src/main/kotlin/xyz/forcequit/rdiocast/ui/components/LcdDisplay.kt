@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,6 +88,7 @@ fun StatusBar(
     onSwitchConnection: (() -> Unit)? = null,
     connectionLabel: String? = null,
 ) {
+    val longTitle = branding.length > 18
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -103,11 +105,13 @@ fun StatusBar(
             modifier = Modifier.weight(1f),
             color = RdioPalette.TextMuted,
             style = LocalTextStyle.current.copy(
-                fontSize = 16.sp,
+                fontSize = if (longTitle) 13.sp else 16.sp,
+                lineHeight = if (longTitle) 17.sp else 21.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 2.sp,
+                letterSpacing = if (longTitle) 1.sp else 2.sp,
             ),
-            maxLines = 1,
+            // Server titles can be long; wrap before cutting anything off.
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.size(12.dp))
@@ -129,6 +133,8 @@ fun StatusBar(
 private fun SwitchConnectionChip(label: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
+            // Keep a long connection name from squeezing out the server title.
+            .widthIn(max = 150.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(RdioPalette.Surface, RoundedCornerShape(999.dp))
             .border(BorderStroke(1.dp, RdioPalette.BorderSubtle), RoundedCornerShape(999.dp))
@@ -299,24 +305,6 @@ private fun LedIndicator(color: Color, on: Boolean, paused: Boolean) {
     }
 }
 
-/** Tiny 14-sp row used throughout the LCD; left child + right child (or just a left). */
-@Composable
-fun LcdRow(
-    left: String,
-    right: String? = null,
-    size: Float = 14f,
-    muted: Boolean = false,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(20.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LcdText(left, size, muted)
-        if (right != null) LcdText(right, size, muted)
-    }
-}
-
 @Composable
 fun LcdText(
     text: String,
@@ -326,15 +314,20 @@ fun LcdText(
     color: Color? = null,
     overflow: TextOverflow = TextOverflow.Ellipsis,
     maxLines: Int = 1,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
+    lineHeight: Float = size + 6f,
 ) {
     Text(
         text,
+        modifier = modifier,
+        textAlign = textAlign,
         color = color ?: if (muted) RdioPalette.TextMuted else RdioPalette.TextMain,
         maxLines = maxLines,
         overflow = overflow,
         style = TextStyle(
             fontSize = size.sp,
-            lineHeight = (size + 6f).sp,
+            lineHeight = lineHeight.sp,
             fontWeight = weight,
         ),
     )

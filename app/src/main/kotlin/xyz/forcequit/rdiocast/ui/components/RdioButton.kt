@@ -55,6 +55,8 @@ fun RdioButton(
     // Off for screens that show dozens of small buttons: every LED would
     // otherwise redraw on every frame, and its glow would sit on the label.
     pulse: Boolean = true,
+    // Orange outline and label, for the button that opens more controls.
+    accent: Boolean = false,
 ) {
     val sound = LocalClickSound.current
     val wrappedOnClick: () -> Unit = {
@@ -71,7 +73,7 @@ fun RdioButton(
         }
     }
     val borderColor = when (state) {
-        RdioButtonState.Default -> RdioPalette.BorderSubtle
+        RdioButtonState.Default -> if (accent) RdioPalette.Accent else RdioPalette.BorderSubtle
         RdioButtonState.Off -> Color(0x80EF4444)
         RdioButtonState.On -> Color(0x8022C55E)
         RdioButtonState.Partial -> Color(0x80EAB308)
@@ -98,7 +100,11 @@ fun RdioButton(
         Text(
             text = label,
             textAlign = TextAlign.Center,
-            color = if (enabled) RdioPalette.TextMain else RdioPalette.TextSoft,
+            color = when {
+                accent -> RdioPalette.Accent
+                enabled -> RdioPalette.TextMain
+                else -> RdioPalette.TextSoft
+            },
             style = LocalTextStyle.current.copy(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,

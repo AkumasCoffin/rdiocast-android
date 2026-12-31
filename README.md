@@ -143,8 +143,8 @@ rdiocast-android/
 │   │       ├── theme/Theme.kt
 │   │       └── screens/
 │   │           ├── ConnectScreen.kt        # profile list + editor
-│   │           ├── LivefeedScreen.kt       # scanner LCD + control grid
-│   │           ├── SearchScreen.kt         # LCL history + download
+│   │           ├── LivefeedScreen.kt       # current call, call list, quick bar + pop-up controls
+│   │           ├── SearchScreen.kt         # call search, filter panel + download
 │   │           └── SelectorScreen.kt       # talkgroup picker + presets
 │   └── res/                             # strings, themes, launcher icons
 ├── build.gradle.kts                     # root build
