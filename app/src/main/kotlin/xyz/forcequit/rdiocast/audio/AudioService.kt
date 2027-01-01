@@ -8,8 +8,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import xyz.forcequit.rdiocast.BackgroundPermissions
@@ -20,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -31,6 +37,7 @@ import xyz.forcequit.rdiocast.data.protocol.ConfigDto
 import xyz.forcequit.rdiocast.data.protocol.OscillatorBeep
 import xyz.forcequit.rdiocast.data.protocol.SystemDto
 import xyz.forcequit.rdiocast.data.protocol.TalkgroupDto
+import xyz.forcequit.rdiocast.data.repository.RdioRepository
 import xyz.forcequit.rdiocast.data.repository.RdioRepository.Companion.FLAG_PLAY
 
 /**
@@ -57,6 +64,27 @@ import xyz.forcequit.rdiocast.data.repository.RdioRepository.Companion.FLAG_PLAY
  * playback ends our service should still be foreground because we never
  * called `stopForeground` — Media3 only detaches its own notification id.
  */
+/**
+ * The player as the notification, lock screen and headset buttons see it. Their
+ * pause is the same as the PAUSE button's, so the next call doesn't end it.
+ */
+@OptIn(UnstableApi::class)
+private class SessionPlayer(player: Player, private val repo: RdioRepository) : ForwardingPlayer(player) {
+    override fun play() {
+        repo.setPaused(false)
+        super.play()
+    }
+
+    override fun pause() {
+        repo.setPaused(true)
+        super.pause()
+    }
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        if (playWhenReady) play() else pause()
+    }
+}
+
 class AudioService : MediaSessionService() {
     private lateinit var callPlayer: CallPlayer
     private var session: MediaSession? = null
@@ -64,6 +92,7 @@ class AudioService : MediaSessionService() {
     private var pipeJob: Job? = null
     private var notificationJob: Job? = null
     private var foregroundActive = false
+    private var takeOverJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -76,7 +105,7 @@ class AudioService : MediaSessionService() {
             this, 0, launch,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, callPlayer.player)
+        session = MediaSession.Builder(this, SessionPlayer(callPlayer.player, app.repository))
             .setSessionActivity(launchPi)
             .build()
 
@@ -148,6 +177,8 @@ class AudioService : MediaSessionService() {
                     talkgroupName = labels.talkgroupName,
                     alertBeeps = alertBeeps,
                 )
+                // The user asked to hear it, so PAUSE goes off as well.
+                repo.setPaused(false)
             } else {
                 callPlayer.enqueue(
                     call = call,
@@ -215,8 +246,32 @@ class AudioService : MediaSessionService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         callPlayer.stopAndClear()
+        // Android can keep the process around for hours. Without this it would
+        // stay connected, and hold its wake locks, with nobody listening.
+        (application as RdioApplication).repository.disconnect()
         stopListeningForeground()
         stopSelf()
+    }
+
+    /**
+     * Media3 takes the service out of the foreground whenever a call ends. In a
+     * quiet spell that would leave nothing keeping the feed alive in the
+     * background, so our own notification takes over until the next call.
+     */
+    @OptIn(UnstableApi::class)
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        super.onUpdateNotification(session, startInForegroundRequired)
+        takeOverJob?.cancel()
+        if (startInForegroundRequired || !foregroundActive) return
+        takeOverJob = scope.launch {
+            // Media3 steps down a moment after this, and the next call often
+            // starts straight away.
+            delay(TAKE_OVER_MS)
+            val state = (application as RdioApplication).repository.state.value
+            if (foregroundActive && !callPlayer.isPlaying.value && !state.isIdle()) {
+                startListeningForeground(state)
+            }
+        }
     }
 
     private fun ensureListeningChannel() {
@@ -255,7 +310,7 @@ class AudioService : MediaSessionService() {
         return NotificationCompat.Builder(this, LISTENING_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(body)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
@@ -294,7 +349,8 @@ class AudioService : MediaSessionService() {
         ConnectionState.Disconnected,
         ConnectionState.AuthFailed,
         ConnectionState.Expired,
-        ConnectionState.TooMany -> true
+        ConnectionState.TooMany,
+        ConnectionState.InvalidUrl -> true
         else -> false
     }
 
@@ -329,6 +385,7 @@ class AudioService : MediaSessionService() {
 
     companion object {
         private const val TAG = "AudioService"
+        private const val TAKE_OVER_MS = 1_000L
         // Different from Media3's playback-notification ID so the
         // "Listening" notification can coexist with — and be replaced by —
         // the player's controls notification without our two startForeground

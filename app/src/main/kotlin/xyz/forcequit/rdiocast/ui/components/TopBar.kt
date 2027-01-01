@@ -6,17 +6,27 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,13 +45,14 @@ data class StatusLight(
     val alternating: Boolean,
 )
 
-/** Connection chip, server name and status light. */
+/** Connection chip, server name, help button and status light. */
 @Composable
 fun TopBar(
     title: String,
     connectionName: String?,
     light: StatusLight,
     onOpenConnections: () -> Unit,
+    onOpenHelp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -51,6 +62,7 @@ fun TopBar(
     ) {
         SwitchConnectionChip(connectionName?.ifBlank { null } ?: "Connections", onOpenConnections)
         ServerTitle(title, Modifier.weight(1f))
+        HelpButton(onOpenHelp)
         if (light.dual) {
             DualLedIndicator(
                 color1 = light.color,
@@ -62,6 +74,26 @@ fun TopBar(
         } else {
             RoundLight(light.color, lit = light.playing, fading = light.paused)
         }
+    }
+}
+
+@Composable
+private fun HelpButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(RdioPalette.Surface, CircleShape)
+            .border(1.dp, RdioPalette.BorderSubtle, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Help" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "?",
+            modifier = Modifier.clearAndSetSemantics { },
+            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = RdioPalette.TextMain),
+        )
     }
 }
 

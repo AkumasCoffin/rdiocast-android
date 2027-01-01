@@ -21,6 +21,7 @@ import xyz.forcequit.rdiocast.audio.AudioService
 import xyz.forcequit.rdiocast.data.client.ConnectionState
 import xyz.forcequit.rdiocast.ui.components.rememberPermissionStatus
 import xyz.forcequit.rdiocast.ui.screens.ConnectScreen
+import xyz.forcequit.rdiocast.ui.screens.HelpScreen
 import xyz.forcequit.rdiocast.ui.screens.LivefeedScreen
 import xyz.forcequit.rdiocast.ui.screens.SearchScreen
 import xyz.forcequit.rdiocast.ui.screens.SelectorScreen
@@ -33,6 +34,7 @@ private object Routes {
     const val LIVEFEED = "livefeed"
     const val SELECTOR = "selector"
     const val SEARCH = "search"
+    const val HELP = "help"
 }
 
 @Composable
@@ -77,7 +79,9 @@ fun RdioApp() {
     LaunchedEffect(state, permissions.background) {
         val connectedLike = state is ConnectionState.Connected ||
             state is ConnectionState.Authenticating ||
-            state is ConnectionState.Connecting
+            state is ConnectionState.Connecting ||
+            // Waiting to try again, which has to carry on in the background.
+            state is ConnectionState.Error
         // Background mode requires the OS-level battery-optimization
         // exemption. Without it, OEM power-restrictions (Samsung NETD DNS
         // blocks, etc.) defeat any FGS we'd try to promote — so don't even
@@ -129,6 +133,7 @@ fun RdioApp() {
             ConnectionState.AuthFailed,
             ConnectionState.Expired,
             ConnectionState.TooMany,
+            ConnectionState.InvalidUrl,
             is ConnectionState.Error -> {
                 if (route != Routes.CONNECT) {
                     Log.d(TAG, "  -> popBackStack(CONNECT, inclusive=false)")
@@ -163,6 +168,7 @@ fun RdioApp() {
                     vm = vm,
                     onOpenSelector = { navController.navigate(Routes.SELECTOR) },
                     onOpenSearch = { navController.navigate(Routes.SEARCH) },
+                    onOpenHelp = { navController.navigate(Routes.HELP) { launchSingleTop = true } },
                     onOpenConnections = {
                         navController.popBackStack(Routes.CONNECT, inclusive = false)
                     },
@@ -173,6 +179,9 @@ fun RdioApp() {
             }
             composable(Routes.SEARCH) {
                 SearchScreen(vm = vm, onBack = { navController.popBackStack() })
+            }
+            composable(Routes.HELP) {
+                HelpScreen(onBack = { navController.popBackStack() })
             }
         }
     }

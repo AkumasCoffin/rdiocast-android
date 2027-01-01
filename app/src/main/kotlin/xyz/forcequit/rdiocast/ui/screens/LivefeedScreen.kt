@@ -67,6 +67,7 @@ fun LivefeedScreen(
     onOpenSelector: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenConnections: () -> Unit,
+    onOpenHelp: () -> Unit,
 ) {
     val config by vm.config.collectAsStateWithLifecycle()
     val playing by vm.playing.collectAsStateWithLifecycle()
@@ -118,6 +119,7 @@ fun LivefeedScreen(
                 alternating = config?.wigWagLed == true,
             ),
             onOpenConnections = onOpenConnections,
+            onOpenHelp = onOpenHelp,
         )
 
         // System and maintenance messages from the server, above the display.

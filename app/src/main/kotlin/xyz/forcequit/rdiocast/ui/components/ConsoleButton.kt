@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -151,18 +152,40 @@ private fun ButtonFace(
             .padding(horizontal = 6.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val ink = if (spec.accent) RdioPalette.Accent else RdioPalette.TextMain
-        Text(
-            text = spec.label,
-            color = if (spec.enabled) ink else ink.copy(alpha = 0.4f),
-            textAlign = TextAlign.Center,
-            style = TextStyle(
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
-            ),
-        )
+        ButtonLabel(spec)
+    }
+}
+
+@Composable
+private fun ButtonLabel(spec: ButtonSpec) {
+    val ink = if (spec.accent) RdioPalette.Accent else RdioPalette.TextMain
+    Text(
+        text = spec.label,
+        color = if (spec.enabled) ink else ink.copy(alpha = 0.4f),
+        textAlign = TextAlign.Center,
+        style = TextStyle(
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+        ),
+    )
+}
+
+/** How a button looks, for showing it in the help. It can't be pressed, and screen readers pass over it. */
+@Composable
+fun ButtonPicture(label: String, light: ButtonLight, accent: Boolean, modifier: Modifier = Modifier) {
+    val spec = ButtonSpec(label, onClick = {}, light = light, accent = accent)
+    Box(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(CornerSize))
+            .buttonFace(spec, Seam.None, glow = null)
+            .clearAndSetSemantics { }
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        ButtonLabel(spec)
     }
 }
 

@@ -39,9 +39,12 @@ class Downloader(
     }
 
     private suspend fun save(call: CallDto) {
-        val fileName = call.audioName?.ifBlank { null } ?: "rdiocast-call-${call.id}.m4a"
+        // The name comes from the server, so it may not pick the folder.
+        val fileName = call.audioName?.replace(UNSAFE_IN_NAME, "_")?.trim('.', ' ')?.ifBlank { null }
+            ?: "rdiocast-call-${call.id}.m4a"
         val mime = call.audioType?.ifBlank { null } ?: "audio/mp4"
         val result = runCatching {
+            check(call.audio.isNotEmpty()) { "the server sent no audio" }
             withContext(Dispatchers.IO) {
                 writeToDownloads(fileName, mime, call.audio)
             }
@@ -64,13 +67,19 @@ class Downloader(
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: error("MediaStore refused insert")
-            resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                ?: error("cannot open output for $uri")
-            resolver.update(
-                uri,
-                ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
-                null, null,
-            )
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: error("cannot open output for $uri")
+                resolver.update(
+                    uri,
+                    ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+                    null, null,
+                )
+            } catch (t: Throwable) {
+                // Or a half-written file stays behind, hidden from the user.
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
             return uri
         } else {
             val dir = File(
@@ -86,5 +95,9 @@ class Downloader(
 
     fun shutdown() {
         scope.cancel()
+    }
+
+    private companion object {
+        val UNSAFE_IN_NAME = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
     }
 }

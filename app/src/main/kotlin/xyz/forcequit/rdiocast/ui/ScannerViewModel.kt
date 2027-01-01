@@ -362,9 +362,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     fun releaseHold() = repo.releaseHold()
 
     fun togglePause() {
-        val next = !paused.value
-        repo.setPaused(next)
-        if (next) player.player.pause() else player.player.play()
+        repo.setPaused(!paused.value)
     }
 
     fun skip() = player.skip()
@@ -381,12 +379,18 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     fun replayLast() {
         val target = playing.value ?: history.value.firstOrNull() ?: return
         player.replay(target)
+        // The listener asked to hear it, so PAUSE goes off as well.
+        repo.setPaused(false)
     }
 
     /** AVOID the current (or most-recent) talkgroup and skip whatever's playing. */
     fun avoidCurrent() {
         val cur = playing.value ?: history.value.firstOrNull() ?: return
         repo.avoid(cur.call.system, cur.call.talkgroup)
+        val avoided = repo.avoided.value
+        player.dropWaiting { call ->
+            (call.patches + call.talkgroup).any { (call.system to it) !in avoided }
+        }
         if (playing.value != null) player.skip()
     }
 

@@ -471,6 +471,7 @@ private fun StatusText(state: ConnectionState) {
         ConnectionState.AuthFailed -> "ACCESS DENIED" to RdioPalette.Red
         ConnectionState.Expired -> "ACCESS EXPIRED" to RdioPalette.Red
         ConnectionState.TooMany -> "TOO MANY CONNECTIONS" to RdioPalette.Yellow
+        ConnectionState.InvalidUrl -> "INVALID SERVER URL" to RdioPalette.Red
         is ConnectionState.Error -> state.message.uppercase() to RdioPalette.Red
     }
     Spacer(Modifier.height(14.dp))

@@ -26,6 +26,7 @@ import xyz.forcequit.rdiocast.data.protocol.CallDto
 import xyz.forcequit.rdiocast.data.protocol.OscillatorBeep
 import xyz.forcequit.rdiocast.util.parseIsoInstant
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 data class QueuedCall(
@@ -38,7 +39,15 @@ data class QueuedCall(
     val alertBeeps: List<OscillatorBeep>? = null,
     /** Decoded audio length in ms; feeds the queue-delay readout. 0 = unknown. */
     val durationMs: Long = 0L,
-)
+) {
+    /**
+     * [call] with its sound. Calls in the queue leave it in [file]: a long
+     * pause can build up hundreds of them, too many to hold in memory.
+     */
+    fun callWithAudio(): CallDto =
+        if (call.audio.isNotEmpty()) call
+        else call.copy(audio = runCatching { file.readBytes() }.getOrDefault(call.audio))
+}
 
 /**
  * Thin wrapper around ExoPlayer that enqueues rdio-scanner [CallDto] objects
@@ -86,6 +95,9 @@ class CallPlayer(private val context: Context) {
     private var autoJumpThresholdMin = DEFAULT_AUTO_JUMP_MIN
     private var holdActive = false
 
+    /** PAUSE is on: calls may be added, but nothing starts the sound except the user. */
+    private var paused = false
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var flashJob: Job? = null
 
@@ -106,6 +118,25 @@ class CallPlayer(private val context: Context) {
         if (!active) refreshDelay()
     }
 
+    /** Called when headphones are unplugged, so PAUSE can go on as well. */
+    var onUnplugged: () -> Unit = {}
+
+    fun setPaused(value: Boolean) {
+        if (paused == value) return
+        paused = value
+        if (value) {
+            player.pause()
+            // An alert cut off here plays again when the pause ends.
+            if (alertJob?.isActive == true) alertedMediaIds.remove(currentMediaItemId())
+            alertJob?.cancel()
+        } else {
+            player.play()
+            // A call that became the current one while paused still has its
+            // alert to come.
+            player.currentMediaItem?.let { maybePlayAlertFor(it) }
+        }
+    }
+
     private val alertPlayer = AlertPlayer()
     private val alertScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var alertJob: Job? = null
@@ -123,7 +154,21 @@ class CallPlayer(private val context: Context) {
                 ?.let { recordHistory(it) }
             updatePlayingAndQueue()
             cleanupPastItems()
+            // An alert still sounding belongs to the call that was just left.
+            if (alertJob?.isActive == true) {
+                alertJob?.cancel()
+                if (mediaItem != null) player.playWhenReady = !paused
+            }
             mediaItem?.let { maybePlayAlertFor(it) }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // The player stops itself here, but the next call would start it
+            // again, out loud on the speaker.
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                setPaused(true)
+                onUnplugged()
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -137,8 +182,7 @@ class CallPlayer(private val context: Context) {
             if (player.hasNextMediaItem()) {
                 player.seekToNextMediaItem()
                 player.prepare()
-                player.playWhenReady = true
-                player.play()
+                resumeUnlessAlerting()
             } else {
                 player.clearMediaItems()
                 player.stop()
@@ -156,8 +200,10 @@ class CallPlayer(private val context: Context) {
     }
 
     private fun recordHistory(played: QueuedCall) {
+        // The file is about to go, and a replay from here needs the sound.
+        val kept = played.copy(call = played.callWithAudio())
         val next = (_history.value.filterNot { it.call.id == played.call.id }
-            .let { listOf(played) + it })
+            .let { listOf(kept) + it })
             .take(HISTORY_LIMIT)
         _history.value = next
     }
@@ -210,12 +256,10 @@ class CallPlayer(private val context: Context) {
             Log.w(TAG, "enqueue: id=${call.id} audio bytes empty — skipping")
             return
         }
-        val ext = call.audioName?.substringAfterLast('.', "m4a")?.takeIf { it.isNotBlank() } ?: "m4a"
-        val file = File(cacheDir, "${UUID.randomUUID()}.$ext")
-        file.writeBytes(call.audio)
+        val file = cacheAudio(call) ?: return
         val mediaId = file.nameWithoutExtension
         mediaIdToQueued[mediaId] = QueuedCall(
-            call, file, systemLabel, talkgroupLabel, talkgroupName, alertBeeps,
+            call.copy(audio = NO_AUDIO), file, systemLabel, talkgroupLabel, talkgroupName, alertBeeps,
             durationMs = probeDurationMs(file),
         )
 
@@ -241,8 +285,7 @@ class CallPlayer(private val context: Context) {
                 if (player.playbackState == Player.STATE_IDLE) player.prepare()
             }
         }
-        player.playWhenReady = true
-        if (!player.isPlaying) player.play()
+        resumeUnlessAlerting()
         updatePlayingAndQueue()
         refreshDelay()
     }
@@ -287,7 +330,7 @@ class CallPlayer(private val context: Context) {
      */
     fun replay(queued: QueuedCall) {
         playNow(
-            call = queued.call,
+            call = queued.callWithAudio(),
             systemLabel = queued.systemLabel,
             talkgroupLabel = queued.talkgroupLabel,
             talkgroupName = queued.talkgroupName,
@@ -300,7 +343,7 @@ class CallPlayer(private val context: Context) {
      * seeks playback to it, so a user-initiated play interrupts whatever's
      * already going. Used by the Search-screen play button and the LCD's
      * Replay action — both need switch-now semantics rather than the
-     * append-and-wait-for-current-to-end behavior of [enqueue].
+     * append-and-wait-for-current-to-end behavior of [enqueue]. Ends a pause.
      */
     fun playNow(
         call: CallDto,
@@ -313,12 +356,11 @@ class CallPlayer(private val context: Context) {
             Log.w(TAG, "playNow: id=${call.id} audio bytes empty — skipping")
             return
         }
-        val ext = call.audioName?.substringAfterLast('.', "m4a")?.takeIf { it.isNotBlank() } ?: "m4a"
-        val file = File(cacheDir, "${UUID.randomUUID()}.$ext")
-        file.writeBytes(call.audio)
+        val file = cacheAudio(call) ?: return
+        paused = false
         val mediaId = file.nameWithoutExtension
         mediaIdToQueued[mediaId] = QueuedCall(
-            call, file, systemLabel, talkgroupLabel, talkgroupName, alertBeeps,
+            call.copy(audio = NO_AUDIO), file, systemLabel, talkgroupLabel, talkgroupName, alertBeeps,
             durationMs = probeDurationMs(file),
         )
 
@@ -336,8 +378,42 @@ class CallPlayer(private val context: Context) {
 
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.seekTo(insertAt, 0)
-        player.playWhenReady = true
-        player.play()
+        resumeUnlessAlerting()
+        updatePlayingAndQueue()
+        refreshDelay()
+    }
+
+    private fun resumeUnlessAlerting() {
+        if (alertJob?.isActive != true) player.playWhenReady = !paused
+    }
+
+    /** Writes the call's audio to the cache. Null when it can't be, e.g. no space left. */
+    private fun cacheAudio(call: CallDto): File? {
+        // The name comes from the server, so only a plain extension is used.
+        val ext = call.audioName?.substringAfterLast('.', "")
+            ?.takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) } ?: "m4a"
+        val file = File(cacheDir, "${UUID.randomUUID()}.$ext")
+        return try {
+            cacheDir.mkdirs()
+            file.writeBytes(call.audio)
+            file
+        } catch (e: IOException) {
+            Log.w(TAG, "could not store call ${call.id}: ${e.message}")
+            file.delete()
+            null
+        }
+    }
+
+    /** Takes calls that no longer pass [keep] out of the queue. The one playing stays. */
+    fun dropWaiting(keep: (CallDto) -> Boolean) {
+        for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
+            val id = player.getMediaItemAt(i).mediaId
+            val queued = mediaIdToQueued[id] ?: continue
+            if (keep(queued.call)) continue
+            player.removeMediaItem(i)
+            mediaIdToQueued.remove(id)
+            queued.file.delete()
+        }
         updatePlayingAndQueue()
         refreshDelay()
     }
@@ -350,6 +426,7 @@ class CallPlayer(private val context: Context) {
         // pause() first — stop() on ExoPlayer resets state but can let the
         // current audio buffer finish draining into AudioTrack. pause flips
         // playWhenReady immediately so the output sink drops sample feeding.
+        alertJob?.cancel()
         player.playWhenReady = false
         player.pause()
         // clearMediaItems() synchronously fires onMediaItemTransition with a
@@ -399,6 +476,7 @@ class CallPlayer(private val context: Context) {
      * don't replay the tone.
      */
     private fun maybePlayAlertFor(mediaItem: MediaItem) {
+        if (paused) return
         val mediaId = mediaItem.mediaId ?: return
         if (mediaId in alertedMediaIds) return
         val queued = mediaIdToQueued[mediaId] ?: return
@@ -414,13 +492,10 @@ class CallPlayer(private val context: Context) {
                 Log.w(TAG, "alert preset playback failed: ${t.message}")
             }
             withContext(Dispatchers.Main) {
-                // If the user switched calls or stopped while the alert was
+                // If the user switched calls, paused or stopped while the alert was
                 // playing, don't yank playback back to true.
                 val currentId = currentMediaItemId()
-                if (currentId == mediaId) {
-                    player.playWhenReady = true
-                    if (!player.isPlaying) player.play()
-                }
+                if (currentId == mediaId) player.playWhenReady = !paused
             }
         }
     }
@@ -549,6 +624,7 @@ class CallPlayer(private val context: Context) {
     companion object {
         const val HISTORY_LIMIT = 100
         private const val TAG = "CallPlayer"
+        private val NO_AUDIO = ByteArray(0)
         const val DEFAULT_AUTO_JUMP_MIN = 5
         const val MIN_AUTO_JUMP_MIN = 1
         const val MAX_AUTO_JUMP_MIN = 10
@@ -586,8 +662,13 @@ class CallPlayer(private val context: Context) {
             .build()
     }
 
-    /** Delete files for items that sit before the current playback index. */
+    /**
+     * Drops items that sit before the current one, with their files. Left in
+     * the player they would pile up for as long as the feed runs, and "previous"
+     * on a headset would go back to a file that is gone.
+     */
     private fun cleanupPastItems() {
+        if (player.currentMediaItemIndex > 0) player.removeMediaItems(0, player.currentMediaItemIndex)
         val count = player.mediaItemCount
         if (count == 0) return
         val currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
@@ -599,6 +680,7 @@ class CallPlayer(private val context: Context) {
             val entry = iter.next()
             if (entry.key !in liveIds) {
                 entry.value.file.delete()
+                alertedMediaIds.remove(entry.key)
                 iter.remove()
             }
         }

@@ -49,6 +49,10 @@ class RdioRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    // Above `init`, whose coroutines use them.
+    private val selectionMutex = Mutex()
+    private val livefeedMutex = Mutex()
+
     val state: StateFlow<ConnectionState> = client.state
     val version: StateFlow<ServerVersion?> = client.version
     val config: StateFlow<ConfigDto?> = client.config
@@ -88,9 +92,9 @@ class RdioRepository(
 
     /**
      * In-memory cache of (callId → transcript) pairs. Populated by both
-     * the inline transcript on CAL frames and the async TRX flow. Survives
-     * for the lifetime of the repository (i.e. the process) — Whisper text is cheap to re-fetch
-     * if needed.
+     * the inline transcript on CAL frames and the async TRX flow. Keeps the
+     * newest [MAX_CACHED_CALLS]: a feed left on for days would otherwise grow
+     * it for ever, and the text is cheap to fetch again.
      */
     private val _transcripts = MutableStateFlow<Map<Long, String>>(emptyMap())
     val transcripts: StateFlow<Map<Long, String>> = _transcripts.asStateFlow()
@@ -138,20 +142,23 @@ class RdioRepository(
         combine(config.filterNotNull(), settings.selection) { cfg, sel ->
             buildFullLivefeedMap(cfg, sel)
         }.onEach { fullMap ->
-            if (_livefeedEnabled.value && fullMap.isNotEmpty()) {
-                client.setLivefeedMap(fullMap)
+            livefeedMutex.withLock {
+                if (_livefeedEnabled.value && fullMap.isNotEmpty()) {
+                    client.setLivefeedMap(fullMap)
+                }
             }
         }.launchIn(scope)
 
         // On first config (no saved selection yet), persist all-on so the
         // SelectorScreen shows every TG as enabled.
         config.filterNotNull().onEach { cfg ->
-            val initialized = settings.selectionInitialized.first()
-            if (!initialized) {
-                val everything = cfg.systems.associate { sys ->
-                    sys.id to sys.talkgroups.associate { tg -> tg.id to true }
+            selectionMutex.withLock {
+                if (!settings.selectionInitialized.first()) {
+                    val everything = cfg.systems.associate { sys ->
+                        sys.id to sys.talkgroups.associate { tg -> tg.id to true }
+                    }
+                    settings.setSelection(everything, markInitialized = true)
                 }
-                settings.setSelection(everything, markInitialized = true)
             }
         }.launchIn(scope)
 
@@ -197,7 +204,8 @@ class RdioRepository(
                 ConnectionState.Disconnected,
                 ConnectionState.AuthFailed,
                 ConnectionState.Expired,
-                ConnectionState.TooMany -> _systemMessages.value = emptyList()
+                ConnectionState.TooMany,
+                ConnectionState.InvalidUrl -> _systemMessages.value = emptyList()
                 else -> Unit
             }
         }.launchIn(scope)
@@ -213,7 +221,7 @@ class RdioRepository(
         // no transcript" so the UI can stop retrying.
         client.transcripts.onEach { (id, text) ->
             _transcripts.update { current ->
-                if (current[id] == text) current else current + (id to text)
+                if (current[id] == text) current else current.withNewest(id, text)
             }
         }.launchIn(scope)
 
@@ -224,7 +232,7 @@ class RdioRepository(
             val inline = call.transcript?.takeIf { it.isNotBlank() }
             if (inline != null) {
                 _transcripts.update { current ->
-                    if (current[call.id] == inline) current else current + (call.id to inline)
+                    if (current[call.id] == inline) current else current.withNewest(call.id, inline)
                 }
             }
 
@@ -233,7 +241,7 @@ class RdioRepository(
             // transcript cache already does.
             if (call.extras.isNotEmpty()) {
                 _pluginCallFields.update { current ->
-                    if (current[call.id] == call.extras) current else current + (call.id to call.extras)
+                    if (current[call.id] == call.extras) current else current.withNewest(call.id, call.extras)
                 }
             }
         }.launchIn(scope)
@@ -340,8 +348,6 @@ class RdioRepository(
 
     // All selection edits funnel through here so back-to-back toggles on the
     // ViewModel can't race each other and lose an intermediate write.
-    private val selectionMutex = Mutex()
-
     suspend fun setSelection(map: Map<Int, Map<Int, Boolean>>) {
         selectionMutex.withLock { settings.setSelection(map) }
     }
@@ -389,8 +395,10 @@ class RdioRepository(
     /** Toggles the livefeed subscription without closing the WebSocket. */
     fun setLivefeedEnabled(enabled: Boolean) {
         _livefeedEnabled.value = enabled
-        scope.launch {
-            if (enabled) {
+        // Sends whatever the switch says by the time it gets here, so two quick
+        // presses can't reach the server in the wrong order.
+        scope.launch { livefeedMutex.withLock {
+            if (_livefeedEnabled.value) {
                 val cfg = config.value
                 val sel = settings.selection.first()
                 if (cfg != null) {
@@ -402,7 +410,7 @@ class RdioRepository(
                 // clears its matrix and the connection stays open.
                 client.clearLivefeed()
             }
-        }
+        } }
     }
 
     fun avoid(system: Int, talkgroup: Int) {
@@ -456,7 +464,7 @@ class RdioRepository(
             val tgs = preset.talkgroups[sys.id]?.toSet().orEmpty()
             sys.id to sys.talkgroups.associate { tg -> tg.id to (tg.id in tgs) }
         } ?: preset.talkgroups.mapValues { (_, ids) -> ids.associateWith { true } }
-        settings.setSelection(map)
+        setSelection(map)
     }
 
     fun newPresetId(): String = UUID.randomUUID().toString()
@@ -468,6 +476,20 @@ class RdioRepository(
     companion object {
         const val FLAG_PLAY = "p"
         const val FLAG_DOWNLOAD = "d"
+
+        private const val MAX_CACHED_CALLS = 2_000
+
+        /** Adds an entry, dropping the oldest once there are too many. */
+        private fun <V> Map<Long, V>.withNewest(id: Long, value: V): Map<Long, V> {
+            val next = LinkedHashMap(this)
+            next[id] = value
+            val oldest = next.keys.iterator()
+            while (next.size > MAX_CACHED_CALLS) {
+                oldest.next()
+                oldest.remove()
+            }
+            return next
+        }
 
         /** The System Messages plugin's websocket command. */
         const val CMD_SYSTEM_MESSAGES = "SYM"

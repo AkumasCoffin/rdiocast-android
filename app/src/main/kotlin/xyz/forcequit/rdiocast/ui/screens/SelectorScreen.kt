@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,17 +48,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -103,6 +108,11 @@ fun SelectorScreen(
                 .map { sys -> SelectorPanel(sys.label, sys.talkgroups.map { PanelEntry(sys, it) }) }
         }
     }
+
+    // Closed to start with, so a big server's list fits on the screen. With only
+    // one section there is nothing to choose between, so that one starts open.
+    var flipped by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val startOpen = sections.size == 1
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -153,9 +163,15 @@ fun SelectorScreen(
                     CardPanel { Text("No talkgroups in config yet", color = RdioPalette.TextMuted) }
                 }
             }
-            sections.forEach { section ->
+            sections.forEachIndexed { index, section ->
+                // Two systems can share a label.
+                val key = "$index ${section.label}"
                 talkgroupSection(
                     section = section,
+                    open = (key in flipped) != startOpen,
+                    onOpenToggle = {
+                        flipped = if (key in flipped) flipped - key else flipped + key
+                    },
                     selection = selection,
                     onSectionToggle = { active ->
                         vm.setTalkgroups(
@@ -291,14 +307,16 @@ private fun PresetRow(
 private const val TALKGROUPS_PER_ROW = 3
 
 /**
- * One system, group or tag: a titled panel with every talkgroup as a button
- * that is green when on and red when off.
+ * One system, group or tag: a titled panel that opens to show every talkgroup
+ * as a button, green when on and red when off.
  *
  * Each row is its own list item, so a system with hundreds of talkgroups only
  * lays out the rows on screen. [sectionPanel] draws them as one panel.
  */
 private fun LazyListScope.talkgroupSection(
     section: SelectorPanel,
+    open: Boolean,
+    onOpenToggle: () -> Unit,
     selection: Map<Int, Map<Int, Boolean>>,
     onSectionToggle: (Boolean) -> Unit,
     onTalkgroupToggle: (Int, Int, Boolean) -> Unit,
@@ -317,11 +335,20 @@ private fun LazyListScope.talkgroupSection(
             Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
-                .sectionPanel(first = true, last = false)
-                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                .clip(if (open) RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp) else RoundedCornerShape(14.dp))
+                .sectionPanel(first = true, last = !open)
+                .clickable(onClickLabel = if (open) "Close" else "Open", onClick = onOpenToggle)
+                .semantics { stateDescription = if (open) "Open" else "Closed" }
+                .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = if (open) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = RdioPalette.TextMuted,
+                modifier = Modifier.size(22.dp).rotate(if (open) 180f else 0f),
+            )
             Column(Modifier.weight(1f)) {
                 Text(section.label, color = RdioPalette.TextMain, fontWeight = FontWeight.SemiBold)
                 Text(
@@ -336,6 +363,8 @@ private fun LazyListScope.talkgroupSection(
             }
         }
     }
+
+    if (!open) return
 
     itemsIndexed(rows) { index, row ->
         val last = index == rows.lastIndex

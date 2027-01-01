@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -42,6 +44,7 @@ sealed interface ConnectionState {
     data object AuthFailed : ConnectionState
     data object Expired : ConnectionState
     data object TooMany : ConnectionState
+    data object InvalidUrl : ConnectionState
     data class Error(val message: String) : ConnectionState
 }
 
@@ -115,11 +118,18 @@ class RdioClient(
     }
 
     private var credentials: RdioCredentials? = null
+    @Volatile
     private var webSocket: WebSocket? = null
     private var reconnectJob: Job? = null
     private var reconnectAttempts = 0
     private val shouldReconnect = AtomicBoolean(false)
     private var pendingLivefeed: LivefeedMap? = null
+
+    /** Codes sent on this socket since the server last accepted one. */
+    private var pinsSent = 0
+
+    /** Whether the server has let this session in at least once. */
+    private var wasConnected = false
     /**
      * Bumped for every open attempt. Each Listener captures the generation
      * it was created at; stale listeners (still alive on an orphaned socket
@@ -127,6 +137,23 @@ class RdioClient(
      * connection can't deliver the same CAL frame alongside the live one.
      */
     private val generation = AtomicInteger(0)
+
+    /**
+     * Calls, transcripts and plugin frames on their way to their flows. One
+     * queue with one reader, so they come out in the order they arrived.
+     */
+    private val deliveries = Channel<Delivery>(Channel.UNLIMITED)
+
+    private class Delivery(val gen: Int, val emit: suspend () -> Unit)
+
+    init {
+        scope.launch {
+            for (delivery in deliveries) {
+                // Dropped if connect() has since moved on to another server.
+                if (delivery.gen == generation.get()) delivery.emit()
+            }
+        }
+    }
 
     /** Takes the wake locks [connect] had to skip if the permission came later. */
     fun holdWakeLocks() {
@@ -138,6 +165,7 @@ class RdioClient(
         credentials = creds
         shouldReconnect.set(true)
         reconnectAttempts = 0
+        wasConnected = false
         // The repository sends the livefeed map again once the new config
         // arrives, if the livefeed is on. Keeping the old one would start it
         // on its own, with another server's talkgroups.
@@ -170,11 +198,16 @@ class RdioClient(
         _config.value = null
         _version.value = null
         _livefeedActive.value = false
+        _listeners.value = 0
+        _searching.value = false
         Log.d(TAG, "connect: state -> Disconnected, calling openSocket()")
         openSocket()
     }
 
-    fun disconnect() {
+    fun disconnect() = end(ConnectionState.Disconnected)
+
+    /** Closes the session for good and lets the radio sleep again. */
+    private fun end(finalState: ConnectionState) {
         shouldReconnect.set(false)
         reconnectJob?.cancel()
         reconnectJob = null
@@ -183,10 +216,12 @@ class RdioClient(
         generation.incrementAndGet()
         webSocket?.close(1000, "client disconnect")
         webSocket = null
-        _state.value = ConnectionState.Disconnected
+        _state.value = finalState
         _config.value = null
         _version.value = null
         _livefeedActive.value = false
+        _listeners.value = 0
+        _searching.value = false
         // Release the Wi-Fi radio so the OS can power-save it again.
         networkMonitor?.releaseWifiLock()
     }
@@ -222,6 +257,7 @@ class RdioClient(
      */
     fun clearSearchResults() {
         _searchResults.value = null
+        _searching.value = false
     }
 
     fun requestConfig() {
@@ -254,8 +290,8 @@ class RdioClient(
             return
         }
         val url = toWsUrl(creds.baseUrl) ?: run {
-            Log.w(TAG, "openSocket: invalid url '${creds.baseUrl}', state -> Error")
-            _state.value = ConnectionState.Error("Invalid server URL")
+            Log.w(TAG, "openSocket: invalid url")
+            end(ConnectionState.InvalidUrl)
             return
         }
         // Guard against any lingering socket that wasn't torn down — force
@@ -301,6 +337,7 @@ class RdioClient(
     }
 
     private fun actuallyOpenSocket(gen: Int, url: String) {
+        pinsSent = 0
         val req = Request.Builder().url(url).build()
         webSocket = httpClient.newWebSocket(req, Listener(gen))
     }
@@ -331,7 +368,6 @@ class RdioClient(
                 return
             }
             Log.d(TAG, "Listener[$gen].onOpen: state -> Authenticating, sending VER + CFG")
-            reconnectAttempts = 0
             _state.value = ConnectionState.Authenticating
             // Ask for version and config (server will prompt PIN if needed).
             webSocket.send(Wire.version())
@@ -357,7 +393,9 @@ class RdioClient(
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(code, reason)
+            // Not the server's own code: a close without one is reported as 1005,
+            // which may not be sent.
+            webSocket.close(1000, null)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -366,7 +404,11 @@ class RdioClient(
                 return
             }
             this@RdioClient.webSocket = null
-            if (code != 1000 && shouldReconnect.get()) {
+            _searching.value = false
+            // A close from this side moves the generation on first, so this one
+            // is always the server's: even a normal one (1000) is usually a
+            // restart.
+            if (shouldReconnect.get()) {
                 Log.d(TAG, "Listener[$gen].onClosed: code=$code reason='$reason' -> Connecting + reconnect")
                 _state.value = ConnectionState.Connecting
                 scheduleReconnect()
@@ -382,6 +424,7 @@ class RdioClient(
                 return
             }
             this@RdioClient.webSocket = null
+            _searching.value = false
             if (shouldReconnect.get()) {
                 // DNS resolution failure is almost always transient post-
                 // resume: ConnectivityManager said the network is up, but
@@ -404,37 +447,28 @@ class RdioClient(
         }
     }
 
+    private fun deliver(gen: Int, emit: suspend () -> Unit) {
+        deliveries.trySend(Delivery(gen, emit))
+    }
+
     private fun handle(msg: Incoming, gen: Int) {
         when (msg) {
             is Incoming.Version -> _version.value = msg.payload
 
             is Incoming.Config -> {
                 Log.d(TAG, "handle: CFG received (${msg.payload.systems.size} systems), state -> Connected")
+                pinsSent = 0
+                wasConnected = true
+                // Only now, not when the socket opens: a server that accepts
+                // connections and drops them again must still be backed off from.
+                reconnectAttempts = 0
                 _config.value = msg.payload
                 _state.value = ConnectionState.Connected
                 pendingLivefeed?.let { send(Wire.livefeedMap(it)) }
             }
 
             is Incoming.Call -> {
-                // Re-check generation inside the launch: if connect() bumped
-                // it (profile switch) between decode and dispatch, drop the
-                // emission so it can't leak into the new profile's subscribers.
-                scope.launch {
-                    if (gen != generation.get()) {
-                        Log.w(TAG, "handle: CAL id=${msg.payload.id} dropped — stale generation (gen=$gen, current=${generation.get()})")
-                        return@launch
-                    }
-                    val emitted = _calls.tryEmit(msg.payload to msg.flag)
-                    if (!emitted) {
-                        // Buffer overflow with no subscriber means the
-                        // AudioService pipeJob isn't attached — call goes
-                        // nowhere. Use emit() to suspend instead of
-                        // dropping silently, and shout about it so QA logs
-                        // catch the "AudioService died" failure mode.
-                        Log.w(TAG, "handle: CAL id=${msg.payload.id} tryEmit failed (no subscriber?), falling back to suspending emit")
-                        _calls.emit(msg.payload to msg.flag)
-                    }
-                }
+                deliver(gen) { _calls.emit(msg.payload to msg.flag) }
             }
 
             is Incoming.Listeners -> _listeners.value = msg.count
@@ -448,33 +482,38 @@ class RdioClient(
 
             is Incoming.Transcript -> {
                 Log.d(TAG, "handle: TRX id=${msg.callId} len=${msg.text.length}")
-                // Same generation guard as CAL — drop late TRX dispatches
-                // from a listener whose socket has been retired.
-                scope.launch {
-                    if (gen == generation.get()) _transcripts.emit(msg.callId to msg.text)
-                }
+                deliver(gen) { _transcripts.emit(msg.callId to msg.text) }
             }
 
             Incoming.PinRequested -> {
                 val code = credentials?.accessCode
-                if (!code.isNullOrEmpty()) {
+                // The server answers a wrong code by asking again, so without a
+                // limit the same code would go back and forth for ever. The
+                // second try is for a server that asked twice at once.
+                if (!code.isNullOrEmpty() && pinsSent < MAX_PIN_TRIES) {
+                    pinsSent++
                     send(Wire.pin(code))
                 } else {
-                    _state.value = ConnectionState.AuthFailed
+                    end(ConnectionState.AuthFailed)
                 }
             }
 
-            Incoming.Expired -> _state.value = ConnectionState.Expired
-            Incoming.TooMany -> _state.value = ConnectionState.TooMany
+            Incoming.Expired -> end(ConnectionState.Expired)
+
+            Incoming.TooMany -> if (wasConnected) {
+                // After a drop the server can still be counting the connection
+                // that was lost, so the place comes free again shortly.
+                generation.incrementAndGet()
+                webSocket?.close(1000, "too many")
+                webSocket = null
+                _state.value = ConnectionState.Error("too many connections")
+                scheduleReconnect()
+            } else {
+                end(ConnectionState.TooMany)
+            }
 
             is Incoming.Plugin -> {
-                // Same generation guard as CAL and TRX — drop dispatches from a
-                // listener whose socket has already been retired.
-                scope.launch {
-                    if (gen == generation.get()) {
-                        _pluginMessages.emit(msg.command to msg.payload)
-                    }
-                }
+                deliver(gen) { _pluginMessages.emit(msg.command to msg.payload) }
             }
 
             is Incoming.Unknown -> Unit
@@ -483,16 +522,21 @@ class RdioClient(
 
     companion object {
         private const val TAG = "RdioClient"
+        private const val MAX_PIN_TRIES = 2
 
         fun toWsUrl(baseUrl: String): String? {
             val trimmed = baseUrl.trim().trimEnd('/')
             if (trimmed.isEmpty()) return null
-            return when {
-                trimmed.startsWith("wss://") || trimmed.startsWith("ws://") -> trimmed
-                trimmed.startsWith("https://") -> "wss://" + trimmed.removePrefix("https://")
-                trimmed.startsWith("http://") -> "ws://" + trimmed.removePrefix("http://")
-                else -> "ws://$trimmed"
+            val scheme = trimmed.substringBefore("://", "").lowercase()
+            val rest = trimmed.substringAfter("://")
+            val secure = when (scheme) {
+                "wss", "https" -> true
+                "ws", "http", "" -> false
+                else -> return null
             }
+            // OkHttp throws on an address it can't read, so check it here.
+            if ("${if (secure) "https" else "http"}://$rest".toHttpUrlOrNull() == null) return null
+            return "${if (secure) "wss" else "ws"}://$rest"
         }
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

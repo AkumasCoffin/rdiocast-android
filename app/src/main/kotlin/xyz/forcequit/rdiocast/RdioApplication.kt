@@ -50,6 +50,10 @@ class RdioApplication : Application() {
         settings.autoJumpThreshold
             .onEach { audio.setAutoJumpThresholdMin(it) }
             .launchIn(appScope)
+        audio.onUnplugged = { repository.setPaused(true) }
+        repository.paused
+            .onEach { audio.setPaused(it) }
+            .launchIn(appScope)
         repository.held
             .onEach { audio.setHoldActive(it != HoldState.None) }
             .launchIn(appScope)

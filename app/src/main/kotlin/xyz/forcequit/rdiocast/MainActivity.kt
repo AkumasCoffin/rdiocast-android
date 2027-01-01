@@ -55,7 +55,9 @@ class MainActivity : ComponentActivity() {
         // Plain startService is intentional: MediaSessionService self-promotes to
         // foreground once playback actually starts, avoiding the 5-second
         // startForeground() ANR window when no media is queued yet.
-        startService(Intent(this, AudioService::class.java))
+        // Android refuses this if the activity is re-created while not in view.
+        // The controller below starts the service too.
+        runCatching { startService(Intent(this, AudioService::class.java)) }
     }
 
     // Media3's MediaSessionService only calls startForeground() and posts the

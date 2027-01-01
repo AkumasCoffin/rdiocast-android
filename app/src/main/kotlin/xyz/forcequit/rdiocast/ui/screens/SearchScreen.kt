@@ -1,7 +1,13 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, FlowPreview::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package xyz.forcequit.rdiocast.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -87,8 +93,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import xyz.forcequit.rdiocast.data.protocol.SearchOptions
 import xyz.forcequit.rdiocast.data.protocol.SearchResultCall
@@ -102,6 +108,7 @@ import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 import xyz.forcequit.rdiocast.ui.theme.ledColor
 
 private const val PAGE_SIZE = 100
+private const val LIVE_REFRESH_MS = 4_000L
 
 private data class SearchFilters(
     val system: SystemDto? = null,
@@ -164,16 +171,44 @@ fun SearchScreen(
 
     LaunchedEffect(filters, offset) { runCurrentSearch() }
 
+    // Up to Android 9 saving to Downloads needs the listener's permission.
+    var waitingDownload by remember { mutableStateOf<Long?>(null) }
+    val askStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = waitingDownload
+        waitingDownload = null
+        if (granted && id != null) {
+            vm.downloadSearchResult(id)
+        } else if (!granted) {
+            Toast.makeText(context, "Rdiocast needs storage access to save calls", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun download(id: Long) {
+        val allowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || ContextCompat.checkSelfPermission(
+            context, Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (allowed) {
+            vm.downloadSearchResult(id)
+        } else {
+            waitingDownload = id
+            askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
     // Live refresh: re-run the current search whenever new calls land
-    // on the feed, debounced ~2.5s so a noisy burst of CALs costs one
-    // extra LCL roundtrip instead of one per call. Disabled while the
+    // on the feed, at most once every few seconds however many calls come
+    // in. Not a debounce: on a busy server the calls never stop for long
+    // enough, and the list would never refresh. Disabled while the
     // user has paginated past the first page so they're not yanked
     // back to fresh-but-different rows mid-scroll.
     LaunchedEffect(filters, offset) {
         if (offset != 0) return@LaunchedEffect
         vm.liveCallTick
-            .debounce(2500)
-            .collect { runCurrentSearch() }
+            .conflate()
+            .collect {
+                delay(LIVE_REFRESH_MS)
+                runCurrentSearch()
+            }
     }
 
     LaunchedEffect(Unit) {
@@ -299,7 +334,7 @@ fun SearchScreen(
                             onPlay = {
                                 if (isThisPlaying) vm.stopAudio() else vm.playSearchResult(call.id)
                             },
-                            onDownload = { vm.downloadSearchResult(call.id) },
+                            onDownload = { download(call.id) },
                         )
                         HorizontalDivider(color = RdioPalette.BorderSubtle.copy(alpha = 0.4f))
                     }
@@ -653,7 +688,11 @@ private fun DateDialog(
             val currentYear = cal.get(Calendar.YEAR)
             val minYear = minDate?.let { cal.time = it; cal.get(Calendar.YEAR) } ?: (currentYear - 5)
             val maxYear = maxDate?.let { cal.time = it; cal.get(Calendar.YEAR) } ?: currentYear
-            minYear..maxYear
+            // The selected day has to be inside the range or the picker throws, and
+            // today isn't when the newest call is from last year.
+            cal.time = initial ?: Date()
+            val selected = cal.get(Calendar.YEAR)
+            minOf(minYear, selected)..maxOf(maxYear, selected)
         },
     )
     DatePickerDialog(
