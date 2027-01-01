@@ -128,6 +128,11 @@ class RdioClient(
      */
     private val generation = AtomicInteger(0)
 
+    /** Takes the wake locks [connect] had to skip if the permission came later. */
+    fun holdWakeLocks() {
+        if (shouldReconnect.get()) networkMonitor?.acquireWifiLock()
+    }
+
     fun connect(creds: RdioCredentials) {
         Log.d(TAG, "connect: url=${creds.baseUrl}, hadAccessCode=${creds.accessCode != null}")
         credentials = creds

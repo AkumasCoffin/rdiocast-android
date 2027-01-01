@@ -19,6 +19,7 @@ import androidx.navigation.compose.rememberNavController
 import xyz.forcequit.rdiocast.BackgroundPermissions
 import xyz.forcequit.rdiocast.audio.AudioService
 import xyz.forcequit.rdiocast.data.client.ConnectionState
+import xyz.forcequit.rdiocast.ui.components.rememberPermissionStatus
 import xyz.forcequit.rdiocast.ui.screens.ConnectScreen
 import xyz.forcequit.rdiocast.ui.screens.LivefeedScreen
 import xyz.forcequit.rdiocast.ui.screens.SearchScreen
@@ -40,6 +41,7 @@ fun RdioApp() {
     val navController = rememberNavController()
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val permissions = rememberPermissionStatus()
 
     // Cold starts land on the Connect screen so the user can pick a profile.
     // The ON_RESUME hook below only auto-retries once we've actually been
@@ -69,7 +71,10 @@ fun RdioApp() {
     // effect doesn't re-fire on state changes, and the service stays
     // foreground (we never sent EXIT_FG). When the user comes back to the
     // foreground, this effect re-runs and re-promotes if needed.
-    LaunchedEffect(state) {
+    //
+    // Also keyed on the permission, so allowing it from the permissions window
+    // takes effect on a feed that is already connected.
+    LaunchedEffect(state, permissions.background) {
         val connectedLike = state is ConnectionState.Connected ||
             state is ConnectionState.Authenticating ||
             state is ConnectionState.Connecting
@@ -78,8 +83,8 @@ fun RdioApp() {
         // blocks, etc.) defeat any FGS we'd try to promote — so don't even
         // bother dispatching ENTER_FG. The user is asked for the exemption
         // once at first launch via MainActivity.maybeAskBatteryOptimization
-        // and can re-grant/revoke any time from Settings > Apps > Rdiocast
-        // > Battery.
+        // and can allow it later from the permissions window, or change it
+        // any time in Settings > Apps > Rdiocast > Battery.
         val canRunBg = BackgroundPermissions.canRunInBackground(context)
         val shouldBeForeground = connectedLike && canRunBg
         val action = if (shouldBeForeground) AudioService.ACTION_ENTER_FG
@@ -147,6 +152,7 @@ fun RdioApp() {
             composable(Routes.CONNECT) {
                 ConnectScreen(
                     vm = vm,
+                    permissions = permissions,
                     onOpenFeed = {
                         navController.navigate(Routes.LIVEFEED) { launchSingleTop = true }
                     },

@@ -60,15 +60,19 @@ import xyz.forcequit.rdiocast.data.client.ConnectionState
 import xyz.forcequit.rdiocast.data.prefs.ConnectionProfileDto
 import xyz.forcequit.rdiocast.ui.ScannerViewModel
 import xyz.forcequit.rdiocast.ui.components.ConsoleButton
+import xyz.forcequit.rdiocast.ui.components.PermissionStatus
+import xyz.forcequit.rdiocast.ui.components.PermissionsButton
+import xyz.forcequit.rdiocast.ui.components.PermissionsSheet
 import xyz.forcequit.rdiocast.audio.TapTone
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 
 @Composable
-fun ConnectScreen(vm: ScannerViewModel, onOpenFeed: () -> Unit) {
+fun ConnectScreen(vm: ScannerViewModel, permissions: PermissionStatus, onOpenFeed: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val lastId by vm.lastProfileId.collectAsStateWithLifecycle()
 
+    var permissionsOpen by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ConnectionProfileDto?>(null) }
     var confirmDelete by remember { mutableStateOf<ConnectionProfileDto?>(null) }
@@ -88,15 +92,19 @@ fun ConnectScreen(vm: ScannerViewModel, onOpenFeed: () -> Unit) {
             .widthIn(max = 640.dp)
             .padding(horizontal = 20.dp, vertical = 24.dp),
     ) {
-        Text(
-            text = "RDIOCAST",
-            style = TextStyle(
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.sp,
-                color = RdioPalette.TextMain,
-            ),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "RDIOCAST",
+                modifier = Modifier.weight(1f),
+                style = TextStyle(
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 3.sp,
+                    color = RdioPalette.TextMain,
+                ),
+            )
+            PermissionsButton(permissions.allAllowed, onClick = { permissionsOpen = true })
+        }
         Spacer(Modifier.height(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -159,6 +167,10 @@ fun ConnectScreen(vm: ScannerViewModel, onOpenFeed: () -> Unit) {
             tone = TapTone.Up,
         )
         StatusText(state = state)
+    }
+
+    if (permissionsOpen) {
+        PermissionsSheet(permissions, onDismiss = { permissionsOpen = false })
     }
 
     if (editorOpen) {

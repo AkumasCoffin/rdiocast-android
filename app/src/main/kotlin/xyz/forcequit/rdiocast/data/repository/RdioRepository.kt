@@ -336,6 +336,8 @@ class RdioRepository(
         client.disconnect()
     }
 
+    fun holdWakeLocks() = client.holdWakeLocks()
+
     // All selection edits funnel through here so back-to-back toggles on the
     // ViewModel can't race each other and lose an intermediate write.
     private val selectionMutex = Mutex()

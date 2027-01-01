@@ -184,7 +184,7 @@ class AudioService : MediaSessionService() {
                 startListeningForeground(state)
                 // Disconnected again before this intent arrived. Android still
                 // requires the startForeground call above.
-                if (state.isIdle()) stopListeningForeground()
+                if (state.isIdle()) stopListeningForeground() else app.repository.holdWakeLocks()
             }
             ACTION_EXIT_FG -> stopListeningForeground()
         }

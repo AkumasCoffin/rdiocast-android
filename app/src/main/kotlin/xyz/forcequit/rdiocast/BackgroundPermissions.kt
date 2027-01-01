@@ -19,7 +19,8 @@ import androidx.core.content.getSystemService
  * Pattern mirrors POST_NOTIFICATIONS: fire the system prompt once at first
  * launch, respect the answer, and re-check the runtime state on every code
  * path that wants to behave differently when granted vs. denied. The user
- * manages it from then on via Settings > Apps > Rdiocast > Battery.
+ * manages it from then on in the permissions window on the home screen, or via
+ * Settings > Apps > Rdiocast > Battery.
  */
 object BackgroundPermissions {
     private const val TAG = "BackgroundPermissions"
