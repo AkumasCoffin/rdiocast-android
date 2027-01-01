@@ -96,6 +96,8 @@ import java.util.TimeZone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import xyz.forcequit.rdiocast.data.protocol.patchNames
+import xyz.forcequit.rdiocast.ui.components.PatchLine
 import xyz.forcequit.rdiocast.data.protocol.SearchOptions
 import xyz.forcequit.rdiocast.data.protocol.SearchResultCall
 import xyz.forcequit.rdiocast.data.protocol.SearchResults
@@ -145,6 +147,7 @@ fun SearchScreen(
     val searching by vm.searching.collectAsState()
     val results = resultsOrNull ?: SearchResults()
     val transcripts by vm.transcripts.collectAsStateWithLifecycle()
+    val patchUpdates by vm.patchUpdates.collectAsStateWithLifecycle()
     val playing by vm.playing.collectAsStateWithLifecycle()
     val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
 
@@ -323,7 +326,9 @@ fun SearchScreen(
                 }
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    items(results.results, key = { it.id }) { call ->
+                    items(results.results, key = { it.id }) { found ->
+                        val call = patchUpdates[found.id]
+                            ?.let { found.copy(talkgroup = it.talkgroup, patches = it.patches) } ?: found
                         val isThisPlaying = playing?.call?.id == call.id && isPlaying
                         ResultRow(
                             call = call,
@@ -785,6 +790,7 @@ private fun ResultRow(
                 color = RdioPalette.TextMain,
                 style = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
             )
+            PatchLine(system.patchNames(call.talkgroup, call.patches))
             // Shown in full: search is the place to read whole calls.
             val text = effectiveTranscript?.trim().orEmpty()
             Text(

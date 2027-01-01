@@ -21,6 +21,7 @@ sealed interface Incoming {
     data class Call(val payload: CallDto, val flag: String?) : Incoming
     data class Search(val payload: SearchResults) : Incoming
     data class Transcript(val callId: Long, val text: String) : Incoming
+    data class Patch(val payload: PatchUpdate) : Incoming
     data class LivefeedAck(val active: Boolean) : Incoming
     data class Listeners(val count: Int) : Incoming
     data object PinRequested : Incoming
@@ -43,6 +44,7 @@ object Wire {
     private const val CALL = "CAL"
     private const val SEARCH = "LCL"
     private const val TRANSCRIPT = "TRX"
+    private const val PATCH = "PAT"
     private const val LISTENERS = "LSC"
     private const val EXPIRED = "XPR"
     private const val TOO_MANY = "MAX"
@@ -118,6 +120,7 @@ object Wire {
                 ?.let { Incoming.Call(it.withExtras(payload as? JsonObject), flag) }
             SEARCH -> payload.read(SearchResults.serializer())?.let(Incoming::Search)
             TRANSCRIPT -> readTranscript(payload)
+            PATCH -> payload.read(PatchUpdate.serializer())?.let(Incoming::Patch)
             LIVEFEED -> if (payload == null) {
                 Incoming.LivefeedAck(false)
             } else {

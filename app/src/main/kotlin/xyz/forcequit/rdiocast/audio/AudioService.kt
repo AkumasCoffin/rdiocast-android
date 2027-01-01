@@ -136,7 +136,8 @@ class AudioService : MediaSessionService() {
             }
             .launchIn(scope)
 
-        pipeJob = repo.playbackCalls.onEach { (call, flag) ->
+        pipeJob = repo.playbackCalls.onEach { (sent, flag) ->
+            var call = repo.corrected(sent)
             // Drop anything that arrives while disconnected — there's a narrow
             // window between closing the socket and the kernel actually
             // flushing it where an in-flight CAL frame can still land.
@@ -163,6 +164,9 @@ class AudioService : MediaSessionService() {
                     return@onEach
                 }
             }
+            // Again, for a correction that came in during the checks. Nothing
+            // waits between here and the player, so a later one finds the call there.
+            call = repo.corrected(sent)
             val labels = resolveLabels(repo.config.value, call)
             val alertBeeps = resolveAlertBeeps(repo.config.value, call)
             if (userRequested) {
@@ -186,6 +190,21 @@ class AudioService : MediaSessionService() {
                     talkgroupLabel = labels.talkgroupLabel,
                     talkgroupName = labels.talkgroupName,
                     alertBeeps = alertBeeps,
+                )
+            }
+        }.launchIn(scope)
+
+        repo.patchUpdates.onEach { updates ->
+            if (updates.isEmpty()) return@onEach
+            callPlayer.correct { queued ->
+                val call = repo.corrected(queued.call)
+                if (call == queued.call) return@correct queued
+                val labels = resolveLabels(repo.config.value, call)
+                queued.copy(
+                    call = call,
+                    systemLabel = labels.systemLabel,
+                    talkgroupLabel = labels.talkgroupLabel,
+                    talkgroupName = labels.talkgroupName,
                 )
             }
         }.launchIn(scope)

@@ -187,7 +187,7 @@ data class CallDto(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CallDto) return false
-        return id == other.id && system == other.system && talkgroup == other.talkgroup
+        return id == other.id && system == other.system && talkgroup == other.talkgroup && patches == other.patches
     }
 
     override fun hashCode(): Int = id.hashCode()
@@ -206,6 +206,25 @@ private val KNOWN_FIELDS = setOf(
     "frequencies", "patches", "source", "sources", "system", "talkgroup",
     "transcript", "delayed",
 )
+
+/**
+ * Puts right a call that was already sent. The copies of a patched call arrive
+ * one per talkgroup and the first goes out straight away, so the others are
+ * only known a moment later. They can also change which talkgroup it is filed under.
+ */
+@Serializable
+data class PatchUpdate(
+    val id: Long,
+    val talkgroup: Int,
+    val patches: List<Int> = emptyList(),
+)
+
+/** What to call each talkgroup a call was patched to, leaving out its [own]. */
+fun SystemDto?.patchNames(own: Int, patches: List<Int>): List<String> =
+    patches.distinct().filter { it != own }.map { id ->
+        val talkgroup = this?.talkgroups?.firstOrNull { it.id == id }
+        talkgroup?.name?.ifBlank { null } ?: talkgroup?.label?.ifBlank { null } ?: "TG $id"
+    }
 
 @Serializable
 data class SearchOptions(
@@ -233,6 +252,8 @@ data class SearchResultCall(
     val audioName: String? = null,
     val audioType: String? = null,
     val frequency: Double? = null,
+    /** Every talkgroup the call was received on, when there was more than one. */
+    val patches: List<Int> = emptyList(),
     /** Inline transcript text, set when the server has one for this call. */
     val transcript: String? = null,
     /**

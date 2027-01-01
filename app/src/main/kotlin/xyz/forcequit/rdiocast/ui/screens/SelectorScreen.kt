@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -85,9 +86,14 @@ fun SelectorScreen(
     val inUse by vm.presetsInUse.collectAsStateWithLifecycle()
     val showIcons by vm.presetIcons.collectAsStateWithLifecycle()
     val showNames by vm.presetNames.collectAsStateWithLifecycle()
+    val profiles by vm.profiles.collectAsStateWithLifecycle()
+    val profileId by vm.lastProfileId.collectAsStateWithLifecycle()
 
-    var dialogPreset by remember { mutableStateOf<PresetDto?>(null) }
-    var dialogOpen by remember { mutableStateOf(false) }
+    // Id of the preset in the editor, NEW_PRESET for a new one.
+    var editorFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // Held out here so closing the editor comes back to the same spot.
+    val list = rememberLazyListState()
+    var editingPresets by rememberSaveable { mutableStateOf(false) }
 
     // Layout is chosen by the server. Tags win when both are somehow set.
     val useTags = config?.sortByTags == true
@@ -118,6 +124,30 @@ fun SelectorScreen(
     var flipped by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val startOpen = sections.size == 1
 
+    val edited = presets.firstOrNull { it.id == editorFor }
+    if (editorFor == NEW_PRESET || edited != null) {
+        val connection = profiles.firstOrNull { it.id == profileId }
+        PresetEditor(
+            existing = edited,
+            connection = connection?.name,
+            pinned = presets.firstOrNull { it.id == connection?.pinnedPreset },
+            others = presets.filter { it.id in usable && it.id != editorFor },
+            systems = systems,
+            sections = sections,
+            playing = active,
+            onClose = { editorFor = null },
+            onDelete = {
+                edited?.let { vm.deletePreset(it.id) }
+                editorFor = null
+            },
+            onSave = {
+                vm.savePreset(it, editing = edited)
+                editorFor = null
+            },
+        )
+        return
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
@@ -136,6 +166,7 @@ fun SelectorScreen(
         },
     ) { padding ->
         LazyColumn(
+            state = list,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -145,20 +176,16 @@ fun SelectorScreen(
             item {
                 PresetsSection(
                     presets = presets,
+                    editing = editingPresets,
+                    onEditing = { editingPresets = it },
                     usable = usable,
                     inUse = inUse,
                     showIcons = showIcons,
                     showNames = showNames,
                     onLook = vm::setPresetLook,
                     onTap = vm::tapPreset,
-                    onEdit = {
-                        dialogPreset = it
-                        dialogOpen = true
-                    },
-                    onCreate = {
-                        dialogPreset = null
-                        dialogOpen = true
-                    },
+                    onEdit = { editorFor = it.id },
+                    onCreate = { editorFor = NEW_PRESET },
                 )
             }
             if (sections.isEmpty()) {
@@ -192,24 +219,6 @@ fun SelectorScreen(
             }
         }
     }
-
-    if (dialogOpen) {
-        PresetEditor(
-            existing = dialogPreset,
-            systems = systems,
-            sections = sections,
-            playing = active,
-            onCancel = { dialogOpen = false },
-            onDelete = {
-                dialogPreset?.let { vm.deletePreset(it.id) }
-                dialogOpen = false
-            },
-            onSave = {
-                vm.savePreset(it, editing = dialogPreset)
-                dialogOpen = false
-            },
-        )
-    }
 }
 
 /**
@@ -219,6 +228,8 @@ fun SelectorScreen(
 @Composable
 private fun PresetsSection(
     presets: List<PresetDto>,
+    editing: Boolean,
+    onEditing: (Boolean) -> Unit,
     usable: Set<String>,
     inUse: Set<String>,
     showIcons: Boolean,
@@ -228,7 +239,6 @@ private fun PresetsSection(
     onEdit: (PresetDto) -> Unit,
     onCreate: () -> Unit,
 ) {
-    var editing by rememberSaveable { mutableStateOf(false) }
     // Deleting the last preset takes the EDIT button away with it.
     val editable = editing && presets.isNotEmpty()
 
@@ -245,14 +255,14 @@ private fun PresetsSection(
                     style = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button) { editing = !editable }
+                        .clickable(role = Role.Button) { onEditing(!editable) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
         }
         if (presets.isEmpty()) {
             Text(
-                "Save the talkgroups that are on now, to switch back to them later.",
+                "Save a set of talkgroups to play them with one tap.",
                 color = RdioPalette.TextMuted,
                 style = LocalTextStyle.current.copy(fontSize = 13.sp, lineHeight = 18.sp),
             )
@@ -274,7 +284,7 @@ private fun PresetsSection(
         }
         if (groups.isEmpty()) PresetGrid(listOf(null), inUse, null, false, onTap, onCreate)
         if (editable) {
-            SmallHeading("ON THE MAIN SCREEN, SHOW", Modifier.padding(top = 14.dp))
+            SmallHeading("ON THE LIVE FEED, SHOW", Modifier.padding(top = 14.dp))
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // The only one left on can't go off, or the buttons would be blank.
                 LookSwitch("ICON", showIcons, !showIcons || showNames, Modifier.weight(1f)) { onLook(!showIcons, showNames) }
@@ -377,7 +387,7 @@ private fun NewPresetButton(onClick: () -> Unit, modifier: Modifier) {
 
 /** Every talkgroup on the server at once, laid out like a section's header. */
 @Composable
-internal fun AllTalkgroupsRow(active: Int, total: Int, modifier: Modifier, onToggle: (Boolean) -> Unit) {
+private fun AllTalkgroupsRow(active: Int, total: Int, modifier: Modifier, onToggle: (Boolean) -> Unit) {
     Row(
         modifier
             .fillMaxWidth()
@@ -400,10 +410,12 @@ internal fun AllTalkgroupsRow(active: Int, total: Int, modifier: Modifier, onTog
 }
 
 /** Not with one section that has everything: its own OFF and ON do the same. */
-internal fun needsAllRow(sections: List<SelectorPanel>, total: Int): Boolean =
+private fun needsAllRow(sections: List<SelectorPanel>, total: Int): Boolean =
     sections.size > 1 || (sections.size == 1 && sections[0].talkgroups.size < total)
 
 private const val TALKGROUPS_PER_ROW = 3
+
+private const val NEW_PRESET = ""
 
 /**
  * One system, group or tag: a titled panel that opens to show every talkgroup
@@ -494,7 +506,7 @@ internal fun LazyListScope.talkgroupSection(
     }
 }
 
-private fun labelOf(tg: TalkgroupDto): String =
+internal fun labelOf(tg: TalkgroupDto): String =
     tg.label.ifBlank { tg.name.ifBlank { "TG ${tg.id}" } }
 
 /** Turns a whole section on or off. */

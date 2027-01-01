@@ -159,16 +159,21 @@ private fun ButtonFace(
             .padding(horizontal = 6.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (spec.icon == null) {
+        ButtonContent(spec)
+    }
+}
+
+@Composable
+private fun ButtonContent(spec: ButtonSpec) {
+    if (spec.icon == null) {
+        ButtonLabel(spec)
+    } else {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(spec.icon, contentDescription = null, tint = spec.ink(), modifier = Modifier.size(22.dp))
             ButtonLabel(spec)
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(spec.icon, contentDescription = null, tint = spec.ink(), modifier = Modifier.size(22.dp))
-                ButtonLabel(spec)
-            }
         }
     }
 }
@@ -193,10 +198,16 @@ private fun ButtonLabel(spec: ButtonSpec) {
     )
 }
 
-/** How a button looks, for showing it in the help. It can't be pressed, and screen readers pass over it. */
+/** How a button looks, for the help and the preset editor. It can't be pressed, and screen readers pass over it. */
 @Composable
-fun ButtonPicture(label: String, light: ButtonLight, accent: Boolean, modifier: Modifier = Modifier) {
-    val spec = ButtonSpec(label, onClick = {}, light = light, accent = accent)
+fun ButtonPicture(
+    label: String,
+    light: ButtonLight,
+    accent: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val spec = ButtonSpec(label, onClick = {}, light = light, accent = accent, icon = icon)
     Box(
         modifier
             .heightIn(min = 48.dp)
@@ -206,7 +217,7 @@ fun ButtonPicture(label: String, light: ButtonLight, accent: Boolean, modifier: 
             .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ButtonLabel(spec)
+        ButtonContent(spec)
     }
 }
 

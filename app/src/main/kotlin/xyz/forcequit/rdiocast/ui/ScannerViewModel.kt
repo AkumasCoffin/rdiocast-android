@@ -20,6 +20,7 @@ import xyz.forcequit.rdiocast.RdioApplication
 import xyz.forcequit.rdiocast.data.client.ConnectionState
 import xyz.forcequit.rdiocast.data.prefs.ConnectionProfileDto
 import xyz.forcequit.rdiocast.data.prefs.PresetDto
+import xyz.forcequit.rdiocast.data.protocol.PatchUpdate
 import xyz.forcequit.rdiocast.data.protocol.ConfigDto
 import xyz.forcequit.rdiocast.data.protocol.SearchOptions
 import xyz.forcequit.rdiocast.data.protocol.SearchResults
@@ -70,6 +71,9 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
      * piece of state hydrates the LCD, history rows, and search rows.
      */
     val transcripts: StateFlow<Map<Long, String>> = repo.transcripts
+
+    /** Calls the server later found to be patched, by call id. */
+    val patchUpdates: StateFlow<Map<Long, PatchUpdate>> = repo.patchUpdates
 
     /** What the server's System Messages plugin is showing, in display order. */
     val systemMessages: StateFlow<List<SystemMessageDto>> = repo.systemMessages
@@ -143,7 +147,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             presetsInUse(all, systems, selected.onIn(systems))
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    /** The presets to show above the display. Ones made on another server have nothing to play here. */
+    /** The presets to show on the live feed. Ones made on another server have nothing to play here. */
     val feedPresets: StateFlow<List<PresetDto>> =
         combine(config, presets) { cfg, all ->
             val systems = cfg?.systems.orEmpty()
@@ -164,6 +168,11 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         rdioApp.settings.lastProfileId.stateIn(
             viewModelScope, SharingStarted.Eagerly, null
         )
+
+    /** Id of the preset pinned to the card of the connection in use. */
+    val pinnedPreset: StateFlow<String?> =
+        combine(profiles, lastProfileId) { all, id -> all.firstOrNull { it.id == id }?.pinnedPreset }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _serverUrl = MutableStateFlow("")
     val serverUrl: StateFlow<String> = _serverUrl.asStateFlow()
@@ -242,7 +251,20 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         player.stopAndClear()
     }
 
-    fun connectProfile(profile: ConnectionProfileDto) {
+    /** Plays a connection's pinned preset, connecting first if need be. */
+    fun playPinned(profile: ConnectionProfileDto, preset: PresetDto) {
+        if (profile.id != lastProfileId.value || state.value != ConnectionState.Connected) {
+            connectProfile(profile, startWith = preset)
+            return
+        }
+        // Either of these could leave the preset silent.
+        repo.releaseHold()
+        repo.setPaused(false)
+        viewModelScope.launch { repo.playOnly(preset) }
+    }
+
+    /** With [startWith], the feed starts by itself once connected, playing only that preset. */
+    fun connectProfile(profile: ConnectionProfileDto, startWith: PresetDto? = null) {
         Log.d(TAG, "connectProfile: id=${profile.id}, name='${profile.name}', currentState=${state.value}")
         openFeedOnConnect = true
         viewModelScope.launch {
@@ -272,6 +294,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             // this, on/off toggles from the previous server would leak
             // into the new catalog by id.
             rdioApp.settings.resetSelection()
+            repo.startWith = startWith
             Log.d(TAG, "connectProfile: state cleared, handing off to repo.connectProfile")
             repo.connectProfile(profile)
             Log.d(TAG, "connectProfile: repo.connectProfile returned, state=${state.value}")
@@ -295,6 +318,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             serverUrl = url.trim(),
             accessCode = accessCode.trim(),
             createdAt = editing?.createdAt ?: System.currentTimeMillis(),
+            pinnedPreset = editing?.pinnedPreset,
         )
         viewModelScope.launch { repo.saveProfile(profile) }
     }
@@ -436,7 +460,14 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             extra = edit.extra,
             onFeed = edit.onFeed,
         )
-        viewModelScope.launch { repo.savePreset(preset) }
+        val profile = lastProfileId.value
+        val wasPinned = pinnedPreset.value == preset.id
+        viewModelScope.launch {
+            repo.savePreset(preset)
+            if (profile != null && edit.pinned != wasPinned) {
+                repo.pinPreset(profile, if (edit.pinned) preset.id else null)
+            }
+        }
     }
 
     fun deletePreset(id: String) {

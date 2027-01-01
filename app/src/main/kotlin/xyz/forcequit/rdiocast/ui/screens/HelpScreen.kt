@@ -72,7 +72,7 @@ private val Sections = listOf(
         listOf(
             HelpEntry(
                 "Live Feed",
-                "Starts or stops new calls coming in. Stopping it also clears the queue. It is off each time you connect.",
+                "Starts or stops new calls coming in. Stopping it also clears the queue. It is off each time you connect, unless you start from a pinned preset.",
                 "LIVE\nFEED", ButtonLight.Green,
             ),
             HelpEntry(
@@ -120,7 +120,7 @@ private val Sections = listOf(
             ),
             HelpEntry(
                 "Select Talkgroups",
-                "Picks what the Live Feed plays. Tap a group to open it. Every talkgroup is on again each time you connect, so save your picks as a preset to reuse them.",
+                "Picks what the Live Feed plays. Tap a group to open it. Turning one off also drops its calls from the queue. Every talkgroup is on again each time you connect, so save your picks as a preset to reuse them.",
                 "SELECT\nTG",
             ),
         ),
@@ -128,10 +128,11 @@ private val Sections = listOf(
     HelpSection(
         "PRESETS",
         listOf(
-            HelpEntry("Make one", "In Select Talkgroups, press New. Give it a name, an icon and its talkgroups."),
+            HelpEntry("Make one", "In Select Talkgroups, press New. Pick its talkgroups, then give it a name and an icon."),
             HelpEntry("Switch to it", "A tap plays only that preset's talkgroups and turns off the rest. Use this for your main one."),
             HelpEntry("Add or remove", "A tap turns that preset's talkgroups on or off and leaves the others alone. Use this for extras."),
-            HelpEntry("On the main screen", "Presets sit above the display, green while they are on. Press Edit in Select Talkgroups to show icons, names or both there, and to change or delete a preset."),
+            HelpEntry("On the live feed", "Presets sit under the display, green while they are on. Press Edit in Select Talkgroups to show icons, names or both there, and to change or delete a preset."),
+            HelpEntry("On the connection card", "Pin one preset to a connection while making or editing it. Its button on the card connects and starts the Live Feed with only that preset."),
         ),
     ),
     HelpSection(
@@ -152,7 +153,7 @@ private val Sections = listOf(
             HelpEntry("Top right light", "Lights up in the call's colour while it plays, and fades in and out while paused."),
             HelpEntry("Queue and Delay", "How many calls are waiting, and how long it takes to catch up."),
             HelpEntry("FREQ, TGID, UID", "Frequency in Hz, talkgroup number, and the ID of the radio that is talking."),
-            HelpEntry("PATCH", "This call went to more than one talkgroup."),
+            HelpEntry("PATCH", "This call went to more than one talkgroup. The others are listed after it. You hear it if any of them is on."),
             HelpEntry("Transcript", "What was said, as text, if the server makes transcripts."),
         ),
     ),

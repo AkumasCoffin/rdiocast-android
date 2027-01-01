@@ -23,6 +23,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import android.util.Log
+import xyz.forcequit.rdiocast.data.protocol.PatchUpdate
 import xyz.forcequit.rdiocast.data.protocol.CallDto
 import xyz.forcequit.rdiocast.data.protocol.ConfigDto
 import xyz.forcequit.rdiocast.data.protocol.Incoming
@@ -96,6 +97,11 @@ class RdioClient(
      * pushes when a backend Whisper run finishes.
      */
     val transcripts: SharedFlow<Pair<Long, String>> = _transcripts.asSharedFlow()
+
+    private val _patchUpdates = MutableSharedFlow<PatchUpdate>(
+        replay = 0, extraBufferCapacity = 64,
+    )
+    val patchUpdates: SharedFlow<PatchUpdate> = _patchUpdates.asSharedFlow()
 
     private val _pluginMessages = MutableSharedFlow<Pair<String, JsonElement?>>(
         replay = 0, extraBufferCapacity = 64,
@@ -484,6 +490,8 @@ class RdioClient(
                 Log.d(TAG, "handle: TRX id=${msg.callId} len=${msg.text.length}")
                 deliver(gen) { _transcripts.emit(msg.callId to msg.text) }
             }
+
+            is Incoming.Patch -> deliver(gen) { _patchUpdates.emit(msg.payload) }
 
             Incoming.PinRequested -> {
                 val code = credentials?.accessCode

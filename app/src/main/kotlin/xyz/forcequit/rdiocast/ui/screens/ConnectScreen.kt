@@ -57,6 +57,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.forcequit.rdiocast.data.client.ConnectionState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.ui.semantics.Role
+import xyz.forcequit.rdiocast.data.prefs.PresetDto
+import xyz.forcequit.rdiocast.ui.LocalTapSounds
+import xyz.forcequit.rdiocast.ui.components.presetIcon
 import xyz.forcequit.rdiocast.data.prefs.ConnectionProfileDto
 import xyz.forcequit.rdiocast.ui.ScannerViewModel
 import xyz.forcequit.rdiocast.ui.components.ConsoleButton
@@ -71,6 +77,7 @@ fun ConnectScreen(vm: ScannerViewModel, permissions: PermissionStatus, onOpenFee
     val state by vm.state.collectAsStateWithLifecycle()
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val lastId by vm.lastProfileId.collectAsStateWithLifecycle()
+    val presets by vm.presets.collectAsStateWithLifecycle()
 
     var permissionsOpen by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -145,10 +152,16 @@ fun ConnectScreen(vm: ScannerViewModel, permissions: PermissionStatus, onOpenFee
                 items(profiles, key = { it.id }) { profile ->
                     ProfileRow(
                         profile = profile,
+                        pinned = presets.firstOrNull { it.id == profile.pinnedPreset },
                         isActive = profile.id == lastId && state == ConnectionState.Connected,
                         isConnecting = profile.id == lastId &&
                             (state == ConnectionState.Connecting || state == ConnectionState.Authenticating),
                         onConnect = { vm.connectProfile(profile) },
+                        onPlayPinned = { preset ->
+                            val open = profile.id == lastId && state == ConnectionState.Connected
+                            vm.playPinned(profile, preset)
+                            if (open) onOpenFeed()
+                        },
                         onOpenFeed = onOpenFeed,
                         onDisconnect = { vm.disconnect() },
                         onEdit = { openEdit(profile) },
@@ -237,9 +250,11 @@ private fun EmptyProfiles() {
 @Composable
 private fun ProfileRow(
     profile: ConnectionProfileDto,
+    pinned: PresetDto?,
     isActive: Boolean,
     isConnecting: Boolean,
     onConnect: () -> Unit,
+    onPlayPinned: (PresetDto) -> Unit,
     onOpenFeed: () -> Unit,
     onDisconnect: () -> Unit,
     onEdit: () -> Unit,
@@ -303,6 +318,10 @@ private fun ProfileRow(
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (pinned != null) {
+            PinnedPreset(pinned, enabled = !isConnecting) { onPlayPinned(pinned) }
+            Spacer(Modifier.height(8.dp))
+        }
         if (isActive) {
             // Going back from the live feed leaves the connection open, so
             // the row has to offer a way back in as well as a way out.
@@ -335,6 +354,45 @@ private fun ProfileRow(
                 enabled = !isConnecting,
             )
         }
+    }
+}
+
+/** Connects and plays one preset in a single tap. */
+@Composable
+private fun PinnedPreset(preset: PresetDto, enabled: Boolean, onClick: () -> Unit) {
+    val sounds = LocalTapSounds.current
+    val shape = RoundedCornerShape(12.dp)
+    val fade = if (enabled) 1f else 0.4f
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(RdioPalette.AccentSoft)
+            .border(1.dp, RdioPalette.Accent.copy(alpha = 0.6f * fade), shape)
+            .clickable(enabled = enabled, onClickLabel = "Play", role = Role.Button) {
+                sounds?.play(TapTone.Up)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        presetIcon(preset.icon)?.let {
+            Icon(it, contentDescription = null, tint = RdioPalette.TextMain.copy(alpha = fade), modifier = Modifier.size(22.dp))
+        }
+        Text(
+            preset.name.uppercase(),
+            color = RdioPalette.TextMain.copy(alpha = fade),
+            modifier = Modifier.weight(1f),
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp),
+        )
+        Icon(
+            Icons.Default.PlayArrow,
+            contentDescription = null,
+            tint = RdioPalette.Accent.copy(alpha = fade),
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 

@@ -4,6 +4,7 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import xyz.forcequit.rdiocast.audio.CallPlayer
@@ -56,6 +57,23 @@ class RdioApplication : Application() {
             .launchIn(appScope)
         repository.held
             .onEach { audio.setHoldActive(it != HoldState.None) }
+            .launchIn(appScope)
+
+        // A talkgroup that goes off takes its calls with it, or a long queue
+        // would keep playing them for minutes.
+        var before = emptyMap<Int, Map<Int, Boolean>>()
+        settings.selection
+            .distinctUntilChanged()
+            .onEach { now ->
+                audio.dropWaiting { repository.isWanted(it, now) }
+                // Only when this change is what turned it off: one played from
+                // the search or the history may be off already.
+                val playing = audio.playing.value?.call
+                if (playing != null && repository.isWanted(playing, before) && !repository.isWanted(playing, now)) {
+                    audio.skip()
+                }
+                before = now
+            }
             .launchIn(appScope)
     }
 

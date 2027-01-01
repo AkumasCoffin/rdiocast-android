@@ -404,6 +404,13 @@ class CallPlayer(private val context: Context) {
         }
     }
 
+    /** Swaps in what [fix] makes of each call, wherever it is: waiting, playing or already heard. */
+    fun correct(fix: (QueuedCall) -> QueuedCall) {
+        mediaIdToQueued.entries.forEach { it.setValue(fix(it.value)) }
+        _history.value = _history.value.map(fix)
+        updatePlayingAndQueue()
+    }
+
     /** Takes calls that no longer pass [keep] out of the queue. The one playing stays. */
     fun dropWaiting(keep: (CallDto) -> Boolean) {
         for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {

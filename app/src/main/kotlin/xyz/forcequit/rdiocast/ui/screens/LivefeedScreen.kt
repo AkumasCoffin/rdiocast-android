@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import xyz.forcequit.rdiocast.data.protocol.patchNames
+import xyz.forcequit.rdiocast.ui.components.PatchLine
 import xyz.forcequit.rdiocast.audio.QueuedCall
 import xyz.forcequit.rdiocast.data.protocol.ConfigDto
 import xyz.forcequit.rdiocast.data.protocol.SystemDto
@@ -136,8 +138,6 @@ fun LivefeedScreen(
             onReopen = vm::reopenSystemMessage,
         )
 
-        PresetStrip(feedPresets, presetsInUse, presetIcons, presetNames, onTap = vm::tapPreset)
-
         // Live-transcript lookup: prefer the cache (latest TRX wins),
         // fall back to whatever came inline on the CAL.
         val activeTranscript = playing?.call?.let {
@@ -196,6 +196,8 @@ fun LivefeedScreen(
                 }
             }
         }
+
+        PresetStrip(feedPresets, presetsInUse, presetIcons, presetNames, onTap = vm::tapPreset)
 
         LivefeedControls(
             vm = vm,
@@ -312,6 +314,7 @@ private fun HistoryList(
                 item = item,
                 timeFmt = timeFmt,
                 color = ledColor(talkgroup?.led ?: system?.led),
+                patchedTo = system.patchNames(item.call.talkgroup, item.call.patches),
                 replaying = currentId != null && item.call.id == currentId,
                 transcripts = transcripts,
             )
@@ -326,6 +329,7 @@ private fun HistoryCard(
     item: QueuedCall,
     timeFmt: SimpleDateFormat,
     color: Color,
+    patchedTo: List<String>,
     replaying: Boolean,
     transcripts: Map<Long, String>,
 ) {
@@ -365,6 +369,7 @@ private fun HistoryCard(
             color = if (replaying) RdioPalette.Accent else RdioPalette.TextMain,
             style = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
         )
+        PatchLine(patchedTo, size = 11.5f)
         if (transcript.isNotEmpty()) {
             Text(
                 text = transcript,

@@ -31,9 +31,11 @@ import xyz.forcequit.rdiocast.data.prefs.PresetDto
 import xyz.forcequit.rdiocast.data.prefs.SettingsStore
 import xyz.forcequit.rdiocast.data.protocol.CallDto
 import xyz.forcequit.rdiocast.data.protocol.ConfigDto
+import xyz.forcequit.rdiocast.data.protocol.PatchUpdate
 import xyz.forcequit.rdiocast.data.protocol.SearchOptions
 import xyz.forcequit.rdiocast.data.protocol.SearchResults
 import xyz.forcequit.rdiocast.data.protocol.ServerVersion
+import xyz.forcequit.rdiocast.data.protocol.SystemDto
 import xyz.forcequit.rdiocast.data.protocol.SystemMessageDto
 import xyz.forcequit.rdiocast.data.protocol.SystemMessagesPayload
 import xyz.forcequit.rdiocast.data.protocol.Wire
@@ -52,6 +54,13 @@ class RdioRepository(
     // Above `init`, whose coroutines use them.
     private val selectionMutex = Mutex()
     private val livefeedMutex = Mutex()
+
+    /**
+     * The preset to play as soon as the server being connected to says what it
+     * has. Set before every connect, to null when nothing should start by itself.
+     */
+    @Volatile
+    var startWith: PresetDto? = null
 
     val state: StateFlow<ConnectionState> = client.state
     val version: StateFlow<ServerVersion?> = client.version
@@ -98,6 +107,16 @@ class RdioRepository(
      */
     private val _transcripts = MutableStateFlow<Map<Long, String>>(emptyMap())
     val transcripts: StateFlow<Map<Long, String>> = _transcripts.asStateFlow()
+
+    /** Corrections the server sent for calls that turned out to be patched, by call id. */
+    private val _patchUpdates = MutableStateFlow<Map<Long, PatchUpdate>>(emptyMap())
+    val patchUpdates: StateFlow<Map<Long, PatchUpdate>> = _patchUpdates.asStateFlow()
+
+    /** [call] with the talkgroups it is now known to have been received on. */
+    fun corrected(call: CallDto): CallDto {
+        val update = _patchUpdates.value[call.id] ?: return call
+        return call.copy(talkgroup = update.talkgroup, patches = update.patches)
+    }
 
     /**
      * Fields server-side plugins attached to calls, keyed by call id.
@@ -154,11 +173,21 @@ class RdioRepository(
         config.filterNotNull().onEach { cfg ->
             selectionMutex.withLock {
                 if (!settings.selectionInitialized.first()) {
-                    val everything = cfg.systems.associate { sys ->
-                        sys.id to sys.talkgroups.associate { tg -> tg.id to true }
+                    val own = startWith?.onIn(cfg.systems).orEmpty()
+                    if (own.isNotEmpty()) {
+                        settings.setSelection(onlyOn(cfg.systems, own))
+                    } else {
+                        // Nothing here to start with, so leave the feed for the listener to turn on.
+                        startWith = null
+                        settings.setSelection(
+                            cfg.systems.associate { sys -> sys.id to sys.talkgroups.associate { tg -> tg.id to true } },
+                        )
                     }
-                    settings.setSelection(everything, markInitialized = true)
                 }
+            }
+            if (startWith != null) {
+                startWith = null
+                setLivefeedEnabled(true)
             }
         }.launchIn(scope)
 
@@ -225,6 +254,10 @@ class RdioRepository(
             }
         }.launchIn(scope)
 
+        client.patchUpdates.onEach { update ->
+            _patchUpdates.update { it.withNewest(update.id, update) }
+        }.launchIn(scope)
+
         // Whenever a CAL arrives carrying an inline transcript, merge it
         // into the same cache so screens have a single source of truth
         // regardless of which path the text came in on.
@@ -266,6 +299,7 @@ class RdioRepository(
      */
     fun clearTranscripts() {
         _transcripts.value = emptyMap()
+        _patchUpdates.value = emptyMap()
         // Plugin fields are scoped to the same server as the transcripts they
         // sit beside, so a profile switch has to drop both.
         _pluginCallFields.value = emptyMap()
@@ -341,6 +375,7 @@ class RdioRepository(
     fun newProfileId(): String = UUID.randomUUID().toString()
 
     fun disconnect() {
+        startWith = null
         client.disconnect()
     }
 
@@ -430,11 +465,13 @@ class RdioRepository(
      * patched to, is enabled and not avoided. A talkgroup with no saved entry
      * counts as enabled, as in [buildFullLivefeedMap].
      */
-    suspend fun isWanted(call: CallDto): Boolean {
-        val selected = settings.selection.first()[call.system].orEmpty()
+    suspend fun isWanted(call: CallDto): Boolean = isWanted(call, settings.selection.first())
+
+    /** The same with these picks in place of the saved ones. */
+    fun isWanted(call: CallDto, selection: Map<Int, Map<Int, Boolean>>): Boolean {
         val avoided = _avoided.value
         return (call.patches + call.talkgroup).any { tg ->
-            selected[tg] != false && (call.system to tg) !in avoided
+            selection.isOn(call.system, tg) && (call.system to tg) !in avoided
         }
     }
 
@@ -456,17 +493,37 @@ class RdioRepository(
     suspend fun deletePreset(id: String) {
         val existing = settings.currentPresets()
         settings.savePresets(existing.filterNot { it.id == id })
+        val profiles = settings.currentProfiles()
+        if (profiles.any { it.pinnedPreset == id }) {
+            settings.saveProfiles(profiles.map { if (it.pinnedPreset == id) it.copy(pinnedPreset = null) else it })
+        }
     }
+
+    /** Puts [preset] on a connection's card in place of any other there. Null takes it off. */
+    suspend fun pinPreset(profileId: String, preset: String?) {
+        settings.saveProfiles(
+            settings.currentProfiles().map { if (it.id == profileId) it.copy(pinnedPreset = preset) else it },
+        )
+    }
+
+    /** Plays [preset] and nothing else on the server already connected to. */
+    suspend fun playOnly(preset: PresetDto) {
+        val systems = config.value?.systems ?: return
+        val own = preset.onIn(systems)
+        if (own.isEmpty()) return
+        setSelection(onlyOn(systems, own))
+        setLivefeedEnabled(true)
+    }
+
+    private fun onlyOn(systems: List<SystemDto>, on: Set<TalkgroupKey>): Map<Int, Map<Int, Boolean>> =
+        systems.associate { sys -> sys.id to sys.talkgroups.associate { tg -> tg.id to ((sys.id to tg.id) in on) } }
 
     /** Switches to [preset], or turns it on or off when it is an extra. */
     suspend fun tapPreset(preset: PresetDto) {
         val systems = config.value?.systems ?: return
         val presets = settings.currentPresets()
         updateSelection { current ->
-            val next = afterTap(preset, presets, systems, current.onIn(systems))
-            systems.associate { sys ->
-                sys.id to sys.talkgroups.associate { tg -> tg.id to ((sys.id to tg.id) in next) }
-            }
+            onlyOn(systems, afterTap(preset, presets, systems, current.onIn(systems)))
         }
     }
 

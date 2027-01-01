@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import xyz.forcequit.rdiocast.data.protocol.patchNames
+import xyz.forcequit.rdiocast.ui.components.PatchLine
 import xyz.forcequit.rdiocast.audio.QueuedCall
 import xyz.forcequit.rdiocast.data.protocol.SystemDto
 import xyz.forcequit.rdiocast.data.protocol.TalkgroupDto
@@ -96,11 +98,11 @@ fun CurrentCall(
                 is HoldState.Talkgroup -> HoldFlag("HOLD TG")
                 HoldState.None -> Unit
             }
-            if (!call?.patches.isNullOrEmpty()) HoldFlag("PATCH")
         }
         LcdSpacerSmall()
         LcdBigText(title)
         LcdText(details, size = 13f, muted = true, maxLines = Int.MAX_VALUE)
+        if (call != null) PatchLine(system.patchNames(call.talkgroup, call.patches), Modifier.padding(top = 2.dp), size = 13f)
         LcdSpacerSmall()
         Row(
             Modifier.fillMaxWidth().height(IntrinsicSize.Min),

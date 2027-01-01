@@ -34,8 +34,8 @@ import xyz.forcequit.rdiocast.ui.LocalTapSounds
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 
 /**
- * The presets above the display, in one row that scrolls sideways: the ones
- * that switch first, then the extras. Nothing is drawn when there are none.
+ * The presets between the display and the buttons, in one row that scrolls
+ * sideways: the ones that switch first, then the extras. Nothing is drawn when there are none.
  */
 @Composable
 fun PresetStrip(

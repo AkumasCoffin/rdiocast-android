@@ -39,7 +39,7 @@ data class PresetDto(
     val icon: String? = null,
     /** A tap turns its talkgroups on or off and leaves the rest. Otherwise it plays only its own. */
     val extra: Boolean = false,
-    /** Whether it is shown above the display. */
+    /** Whether it is shown on the live feed, between the display and the buttons. */
     val onFeed: Boolean = true,
 )
 
@@ -57,6 +57,8 @@ data class ConnectionProfileDto(
     val serverUrl: String,
     val accessCode: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** Id of the preset with a button on this connection's card. */
+    val pinnedPreset: String? = null,
 )
 
 @Serializable
@@ -150,7 +152,7 @@ class SettingsStore(private val context: Context) {
         (it[keyAutoJumpThreshold] ?: DEFAULT_AUTO_JUMP_MIN).coerceIn(MIN_AUTO_JUMP_MIN, MAX_AUTO_JUMP_MIN)
     }
 
-    /** What the presets above the display show. At least one of the two is on. */
+    /** What the presets on the live feed show. At least one of the two is on. */
     val presetIcons: Flow<Boolean> = context.dataStore.data.map { it[keyPresetIcons] != false }
     val presetNames: Flow<Boolean> = context.dataStore.data.map { it[keyPresetNames] != false }
 
