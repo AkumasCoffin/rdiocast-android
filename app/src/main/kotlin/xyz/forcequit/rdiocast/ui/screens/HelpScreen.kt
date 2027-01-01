@@ -131,7 +131,7 @@ private val Sections = listOf(
             HelpEntry("Make one", "In Select Talkgroups, press New. Pick its talkgroups, then give it a name and an icon."),
             HelpEntry("Switch to it", "A tap plays only that preset's talkgroups and turns off the rest. Use this for your main one."),
             HelpEntry("Add or remove", "A tap turns that preset's talkgroups on or off and leaves the others alone. Use this for extras."),
-            HelpEntry("On the live feed", "Presets sit under the display, green while they are on. Press Edit in Select Talkgroups to show icons, names or both there, and to change or delete a preset."),
+            HelpEntry("On the live feed", "Presets sit under the display, or along the top when the phone is on its side. They are green while they are on. Press Edit in Select Talkgroups to show icons, names or both there, and to change or delete a preset."),
             HelpEntry("On the connection card", "Pin one preset to a connection while making or editing it. Its button on the card connects and starts the Live Feed with only that preset."),
         ),
     ),

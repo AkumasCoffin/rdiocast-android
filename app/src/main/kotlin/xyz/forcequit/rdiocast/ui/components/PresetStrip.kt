@@ -43,12 +43,13 @@ fun PresetStrip(
     inUse: Set<String>,
     showIcons: Boolean,
     showNames: Boolean,
+    modifier: Modifier = Modifier,
     onTap: (PresetDto) -> Unit,
 ) {
     if (presets.isEmpty()) return
     val (extras, mains) = presets.partition { it.extra }
     Row(
-        Modifier.horizontalScroll(rememberScrollState()),
+        modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

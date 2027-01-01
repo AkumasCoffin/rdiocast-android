@@ -258,7 +258,7 @@ internal fun PresetEditor(
                         style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
                         modifier = Modifier.padding(top = 8.dp),
                     )
-                    SwitchRow("Show on the live feed", "In the row under the display.", onFeed) { onFeed = it }
+                    SwitchRow("Show on the live feed", "As a button next to the display.", onFeed) { onFeed = it }
                     if (connection != null) {
                         val note = "A button on $connection that connects and plays only this preset."
                         SwitchRow(

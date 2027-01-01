@@ -45,7 +45,7 @@ data class StatusLight(
     val alternating: Boolean,
 )
 
-/** Connection chip, server name, help button and status light. */
+/** Connection chip, server name or [middle] in its place, help button and status light. */
 @Composable
 fun TopBar(
     title: String,
@@ -54,6 +54,7 @@ fun TopBar(
     onOpenConnections: () -> Unit,
     onOpenHelp: () -> Unit,
     modifier: Modifier = Modifier,
+    middle: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -61,7 +62,7 @@ fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SwitchConnectionChip(connectionName?.ifBlank { null } ?: "Connections", onOpenConnections)
-        ServerTitle(title, Modifier.weight(1f))
+        if (middle != null) Box(Modifier.weight(1f)) { middle() } else ServerTitle(title, Modifier.weight(1f))
         HelpButton(onOpenHelp)
         if (light.dual) {
             DualLedIndicator(

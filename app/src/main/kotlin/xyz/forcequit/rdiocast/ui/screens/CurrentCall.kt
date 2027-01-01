@@ -62,6 +62,7 @@ fun CurrentCall(
     transcript: String?,
     timeFmt: SimpleDateFormat,
     dateFmt: SimpleDateFormat,
+    titleSize: Float = 24f,
 ) {
     val call = playing?.call
     val shortLabel = talkgroup?.label?.ifBlank { null } ?: playing?.talkgroupLabel?.ifBlank { null }
@@ -100,7 +101,7 @@ fun CurrentCall(
             }
         }
         LcdSpacerSmall()
-        LcdBigText(title)
+        LcdBigText(title, size = titleSize)
         LcdText(details, size = 13f, muted = true, maxLines = Int.MAX_VALUE)
         if (call != null) PatchLine(system.patchNames(call.talkgroup, call.patches), Modifier.padding(top = 2.dp), size = 13f)
         LcdSpacerSmall()

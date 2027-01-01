@@ -248,15 +248,15 @@ fun LcdText(
  *  name needs — long names like "South Eastern Zone | Rescue" used to clip
  *  at one line, so the user only saw "South Eastern Zone | R…". */
 @Composable
-fun LcdBigText(text: String, modifier: Modifier = Modifier) {
+fun LcdBigText(text: String, modifier: Modifier = Modifier, size: Float = 24f) {
     Text(
         text,
         modifier = modifier.fillMaxWidth().heightIn(min = 32.dp),
         color = RdioPalette.TextMain,
         textAlign = TextAlign.Start,
         style = TextStyle(
-            fontSize = 24.sp,
-            lineHeight = 32.sp,
+            fontSize = size.sp,
+            lineHeight = (size * 4 / 3).sp,
             fontWeight = FontWeight.Medium,
         ),
     )

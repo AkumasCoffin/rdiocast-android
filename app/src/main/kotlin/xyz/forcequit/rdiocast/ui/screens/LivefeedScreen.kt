@@ -6,13 +6,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -37,8 +37,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,13 +103,24 @@ fun LivefeedScreen(
     val currentSys: SystemDto? = config?.systems?.firstOrNull { it.id == playing?.call?.system }
     val currentTg: TalkgroupDto? = currentSys?.talkgroups?.firstOrNull { it.id == playing?.call?.talkgroup }
 
+    // On its side there is width to spare and no height: the call, the call
+    // list and the buttons go next to each other.
+    val window = LocalConfiguration.current
+    val wide = window.screenWidthDp >= SIDE_BY_SIDE_DP && window.screenWidthDp > window.screenHeightDp
+
+    // Big text or a smaller phone has no room for the call list in its own column.
+    val ownList = window.screenWidthDp / window.fontScale.coerceAtLeast(1f) >= OWN_LIST_DP
+
+    val presetStrip: @Composable () -> Unit = {
+        PresetStrip(feedPresets, presetsInUse, presetIcons, presetNames, onTap = vm::tapPreset)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 640.dp)
             .padding(horizontal = 16.dp)
-            .padding(top = 20.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(top = if (wide) 8.dp else 20.dp, bottom = if (wide) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 14.dp),
     ) {
         // Talkgroup color wins over the system's. The
         // second color resolves the same way and falls back to the first, so
@@ -127,6 +140,7 @@ fun LivefeedScreen(
             ),
             onOpenConnections = onOpenConnections,
             onOpenHelp = onOpenHelp,
+            middle = presetStrip.takeIf { wide && feedPresets.isNotEmpty() },
         )
 
         // System and maintenance messages from the server, above the display.
@@ -161,27 +175,53 @@ fun LivefeedScreen(
             }
         }
 
-        LcdPanel(Modifier.fillMaxWidth().weight(1f)) {
-            val currentCall: @Composable () -> Unit = {
-                CurrentCall(
-                    playing = playing,
-                    system = currentSys,
-                    talkgroup = currentTg,
-                    color = ledColor(ledName),
-                    queued = queue.size,
-                    delayMs = delayMs,
-                    jumpedMs = jumpFlashMs,
-                    held = held,
-                    transcript = activeTranscript,
-                    timeFmt = timeFmt,
-                    dateFmt = dateFmt,
+        val currentCall: @Composable () -> Unit = {
+            CurrentCall(
+                playing = playing,
+                system = currentSys,
+                talkgroup = currentTg,
+                color = ledColor(ledName),
+                queued = queue.size,
+                delayMs = delayMs,
+                jumpedMs = jumpFlashMs,
+                held = held,
+                transcript = activeTranscript,
+                timeFmt = timeFmt,
+                dateFmt = dateFmt,
+                titleSize = if (wide && ownList) 20f else 24f,
+            )
+        }
+        val callList: @Composable (Modifier, (@Composable () -> Unit)?) -> Unit = { modifier, header ->
+            HistoryList(history, timeFmt, playing?.call?.id, config, transcripts, modifier, header)
+        }
+
+        if (wide) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LcdPanel(Modifier.weight(1f).fillMaxHeight()) {
+                    if (ownList) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState())) { currentCall() }
+                        callList(Modifier.weight(1f).fillMaxHeight(), null)
+                    } else {
+                        callList(Modifier.fillMaxSize(), currentCall)
+                    }
+                }
+                LivefeedControls(
+                    vm = vm,
+                    onOpenSelector = onOpenSelector,
+                    onOpenSearch = onOpenSearch,
+                    modifier = Modifier.width((window.screenWidthDp.dp / 4).coerceIn(190.dp, 320.dp)).fillMaxHeight(),
+                    stacked = true,
                 )
             }
+            return@Column
+        }
+
+        LcdPanel(Modifier.fillMaxWidth().weight(1f)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (maxHeight < 420.dp) {
-                    // Landscape or a small window: the current call scrolls
+                    // A small window: the current call scrolls
                     // with the list, or the list would have no room left.
-                    HistoryList(history, timeFmt, playing?.call?.id, config, transcripts, Modifier.fillMaxSize(), currentCall)
+                    callList(Modifier.fillMaxSize(), currentCall)
                 } else {
                     val currentMax = maxHeight * 0.65f
                     Column(Modifier.fillMaxSize()) {
@@ -191,13 +231,13 @@ fun LivefeedScreen(
                             currentCall()
                         }
                         Spacer(Modifier.height(10.dp))
-                        HistoryList(history, timeFmt, playing?.call?.id, config, transcripts, Modifier.weight(1f))
+                        callList(Modifier.weight(1f), null)
                     }
                 }
             }
         }
 
-        PresetStrip(feedPresets, presetsInUse, presetIcons, presetNames, onTap = vm::tapPreset)
+        presetStrip()
 
         LivefeedControls(
             vm = vm,
@@ -206,6 +246,12 @@ fun LivefeedScreen(
         )
     }
 }
+
+/** Narrower than this, the buttons don't fit beside the display. */
+private const val SIDE_BY_SIDE_DP = 560
+
+/** From here the call list fits beside the current call as well. */
+private const val OWN_LIST_DP = 680
 
 /** System name as a small tag tinted with the call's LED colour. */
 @Composable

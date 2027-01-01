@@ -3,6 +3,8 @@
 package xyz.forcequit.rdiocast.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -37,6 +39,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,21 +59,25 @@ private val Gap = 8.dp
 /** Below this window height a second row of buttons would squeeze out the call list. */
 private val ShortWindow = 420.dp
 
-/** The buttons under the live feed, and the sheet that MORE opens. */
+/** The live feed's buttons, and the sheet that MORE opens. [stacked] is for a narrow column beside the display. */
 @Composable
 fun LivefeedControls(
     vm: ScannerViewModel,
     onOpenSelector: () -> Unit,
     onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
 ) {
     val buttons = feedButtons(vm)
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val more = ButtonSpec("MORE", onClick = { sheetOpen = true }, accent = true)
 
-    if (LocalConfiguration.current.screenHeightDp.dp < ShortWindow) {
-        FeedRow(buttons, buttons.skip, more)
+    if (stacked) {
+        ButtonStack(buttons, more, modifier)
+    } else if (LocalConfiguration.current.screenHeightDp.dp < ShortWindow) {
+        Box(modifier) { FeedRow(buttons, buttons.skip, more) }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(Gap)) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(Gap)) {
             FeedRow(buttons, buttons.skip, buttons.replay)
             EvenRow(buttons.holdSystem, buttons.holdTalkgroup, buttons.avoid, more)
         }
@@ -162,9 +170,26 @@ private fun ButtonRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun EvenRow(vararg buttons: ButtonSpec) {
+private fun EvenRow(vararg buttons: ButtonSpec, minHeight: Dp = 56.dp) {
     ButtonRow {
-        buttons.forEach { ConsoleButton(it, Modifier.weight(1f).fillMaxHeight(), pulse = false) }
+        buttons.forEach { ConsoleButton(it, Modifier.weight(1f).fillMaxHeight(), minHeight, pulse = false) }
+    }
+}
+
+/** Four rows that share the height there is. They scroll when that is too little. */
+@Composable
+private fun ButtonStack(buttons: FeedButtons, more: ButtonSpec, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val each = ((maxHeight - Gap * 3) / 4).coerceIn(48.dp, 88.dp)
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Gap),
+        ) {
+            ConsoleButtonPair(buttons.liveFeed, buttons.pause, Modifier.fillMaxWidth(), each, pulse = false)
+            EvenRow(buttons.skip, buttons.replay, minHeight = each)
+            EvenRow(buttons.holdSystem, buttons.holdTalkgroup, minHeight = each)
+            EvenRow(buttons.avoid, more, minHeight = each)
+        }
     }
 }
 
