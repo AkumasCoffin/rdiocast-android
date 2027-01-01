@@ -191,7 +191,7 @@ class RdioClient(
         send(Wire.livefeedMap(map))
     }
 
-    /** Matches the webapp stopLivefeed: sends `[LFM]` with no payload; server clears its matrix. */
+    /** Stops the live feed but keeps the connection open. */
     fun clearLivefeed() {
         pendingLivefeed = null
         send(Wire.clearLivefeed())

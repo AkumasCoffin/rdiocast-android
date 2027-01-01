@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -71,66 +69,8 @@ fun LcdPanel(
     }
 }
 
-/** `.rdio-status` → branding (uppercase, letter-spaced) + LED. */
 @Composable
-fun StatusBar(
-    branding: String,
-    ledOn: Boolean,
-    ledColor: Color,
-    paused: Boolean,
-    modifier: Modifier = Modifier,
-    // Dual-color LED (#10): when dualLed is on the round LED becomes a
-    // twin-module lightbar, second module in ledColor2, optionally wig-wag
-    // flashing. Defaults preserve the classic single LED.
-    dualLed: Boolean = false,
-    ledColor2: Color = ledColor,
-    wigWag: Boolean = false,
-    onSwitchConnection: (() -> Unit)? = null,
-    connectionLabel: String? = null,
-) {
-    val longTitle = branding.length > 18
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onSwitchConnection != null) {
-            SwitchConnectionChip(
-                label = connectionLabel ?: "CONNECTIONS",
-                onClick = onSwitchConnection,
-            )
-            Spacer(Modifier.size(10.dp))
-        }
-        Text(
-            branding.uppercase(),
-            modifier = Modifier.weight(1f),
-            color = RdioPalette.TextMuted,
-            style = LocalTextStyle.current.copy(
-                fontSize = if (longTitle) 13.sp else 16.sp,
-                lineHeight = if (longTitle) 17.sp else 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = if (longTitle) 1.sp else 2.sp,
-            ),
-            // Server titles can be long; wrap before cutting anything off.
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.size(12.dp))
-        if (dualLed) {
-            DualLedIndicator(
-                color1 = ledColor,
-                color2 = ledColor2,
-                on = ledOn,
-                paused = paused,
-                wigWag = wigWag,
-            )
-        } else {
-            LedIndicator(color = ledColor, on = ledOn, paused = paused)
-        }
-    }
-}
-
-@Composable
-private fun SwitchConnectionChip(label: String, onClick: () -> Unit) {
+internal fun SwitchConnectionChip(label: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             // Keep a long connection name from squeezing out the server title.
@@ -164,14 +104,14 @@ private fun SwitchConnectionChip(label: String, onClick: () -> Unit) {
 }
 
 /**
- * Twin-module lightbar for dual-color mode — mirrors the webapp's `.led.dual`:
+ * Twin-module lightbar for dual-color mode:
  * two color modules behind one squared lens, split by a 4dp near-black
  * divider, glass highlight across the top, per-module glow. With wigWag on,
  * the modules alternate every 450 ms while a call plays (paused shows both,
  * so the paused blink stays readable).
  */
 @Composable
-private fun DualLedIndicator(
+internal fun DualLedIndicator(
     color1: Color,
     color2: Color,
     on: Boolean,
@@ -250,8 +190,7 @@ private fun DualLedIndicator(
                     .fillMaxHeight()
                     .background(left.copy(alpha = left.alpha * alpha)),
             )
-            // The divider: the housing background showing through, like the
-            // webapp's ::before seam.
+            // The divider: the housing background showing through.
             Spacer(Modifier.width(4.dp).fillMaxHeight())
             Box(
                 Modifier
@@ -273,34 +212,6 @@ private fun DualLedIndicator(
                         listOf(Color(0x59FFFFFF), Color(0x0AFFFFFF)),
                     ),
                 ),
-        )
-    }
-}
-
-@Composable
-private fun LedIndicator(color: Color, on: Boolean, paused: Boolean) {
-    val blink by rememberInfiniteTransition(label = "led-status").animateFloat(
-        initialValue = if (paused) 0f else 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000), repeatMode = RepeatMode.Reverse,
-        ),
-        label = "blink",
-    )
-    val c = if (on) color else Color(0x4D94A3B8)
-    val alpha = if (paused) blink else 1f
-    Box(
-        Modifier
-            .size(14.dp)
-            .drawBehind {
-                if (on) drawCircle(c.copy(alpha = 0.55f * alpha), radius = size.minDimension * 0.8f)
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(12.dp)
-                .background(c.copy(alpha = alpha), CircleShape),
         )
     }
 }

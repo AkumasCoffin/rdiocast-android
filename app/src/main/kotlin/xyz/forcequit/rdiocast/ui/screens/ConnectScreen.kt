@@ -10,8 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,8 +59,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.forcequit.rdiocast.data.client.ConnectionState
 import xyz.forcequit.rdiocast.data.prefs.ConnectionProfileDto
 import xyz.forcequit.rdiocast.ui.ScannerViewModel
-import xyz.forcequit.rdiocast.ui.components.RdioButton
-import xyz.forcequit.rdiocast.ui.components.RdioClickTone
+import xyz.forcequit.rdiocast.ui.components.ConsoleButton
+import xyz.forcequit.rdiocast.audio.TapTone
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 
 @Composable
@@ -149,11 +151,12 @@ fun ConnectScreen(vm: ScannerViewModel, onOpenFeed: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
 
-        RdioButton(
+        ConsoleButton(
             label = "ADD CONNECTION",
             onClick = openAdd,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            tone = RdioClickTone.Activate,
+            modifier = Modifier.fillMaxWidth(),
+            minHeight = 52.dp,
+            tone = TapTone.Up,
         )
         StatusText(state = state)
     }
@@ -291,26 +294,32 @@ private fun ProfileRow(
         if (isActive) {
             // Going back from the live feed leaves the connection open, so
             // the row has to offer a way back in as well as a way out.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RdioButton(
+            Row(
+                Modifier.height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ConsoleButton(
                     label = "OPEN FEED",
                     onClick = onOpenFeed,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    tone = RdioClickTone.Activate,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    minHeight = 44.dp,
+                    tone = TapTone.Up,
                 )
-                RdioButton(
+                ConsoleButton(
                     label = "DISCONNECT",
                     onClick = onDisconnect,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    tone = RdioClickTone.Deactivate,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    minHeight = 44.dp,
+                    tone = TapTone.Down,
                 )
             }
         } else {
-            RdioButton(
+            ConsoleButton(
                 label = if (isConnecting) "CONNECTING…" else "CONNECT",
                 onClick = onConnect,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                tone = RdioClickTone.Activate,
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 44.dp,
+                tone = TapTone.Up,
                 enabled = !isConnecting,
             )
         }

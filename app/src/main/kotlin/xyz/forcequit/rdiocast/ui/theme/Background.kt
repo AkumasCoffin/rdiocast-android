@@ -12,7 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 
 /**
- * Radial gradient background used behind every screen, matching the webapp.
+ * Radial gradient background used behind every screen.
  *
  * The outer Box draws the gradient edge-to-edge (behind the status bar and
  * gesture pill) so the dark navy carries right to the screen edges. The

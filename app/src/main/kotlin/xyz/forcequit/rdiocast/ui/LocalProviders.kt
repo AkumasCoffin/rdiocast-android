@@ -1,6 +1,6 @@
 package xyz.forcequit.rdiocast.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
-import xyz.forcequit.rdiocast.audio.ClickSound
+import xyz.forcequit.rdiocast.audio.TapSounds
 
-val LocalClickSound = staticCompositionLocalOf<ClickSound?> { null }
+val LocalTapSounds = staticCompositionLocalOf<TapSounds?> { null }

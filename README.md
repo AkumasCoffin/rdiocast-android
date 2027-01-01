@@ -129,21 +129,26 @@ rdiocast-android/
 │   │   ├── MainActivity.kt
 │   │   ├── audio/
 │   │   │   ├── AudioService.kt          # MediaSessionService
-│   │   │   └── CallPlayer.kt            # ExoPlayer wrapper + queue
+│   │   │   ├── CallPlayer.kt            # ExoPlayer wrapper + queue
+│   │   │   └── TapSounds.kt             # button tones
 │   │   ├── data/
 │   │   │   ├── client/RdioClient.kt     # WebSocket + reconnect
 │   │   │   ├── prefs/SettingsStore.kt   # DataStore
 │   │   │   ├── protocol/
 │   │   │   │   ├── Messages.kt          # Wire codec (CMD + payload + flag)
-│   │   │   │   └── Models.kt            # CallDto, ConfigDto, SystemDto…
+│   │   │   │   ├── Models.kt            # CallDto, ConfigDto, SystemDto…
+│   │   │   │   └── SelectorPanels.kt    # group / tag panels for the talkgroup picker
 │   │   │   └── repository/RdioRepository.kt
 │   │   └── ui/
 │   │       ├── Navigation.kt            # NavHost
 │   │       ├── ScannerViewModel.kt
+│   │       ├── components/              # console buttons, top bar, system messages…
 │   │       ├── theme/Theme.kt
 │   │       └── screens/
 │   │           ├── ConnectScreen.kt        # profile list + editor
-│   │           ├── LivefeedScreen.kt       # current call, call list, quick bar + pop-up controls
+│   │           ├── LivefeedScreen.kt       # live screen and call list
+│   │           ├── CurrentCall.kt          # the call playing now
+│   │           ├── LivefeedControls.kt     # main buttons and the MORE sheet
 │   │           ├── SearchScreen.kt         # call search, filter panel + download
 │   │           └── SelectorScreen.kt       # talkgroup picker + presets
 │   └── res/                             # strings, themes, launcher icons
@@ -157,10 +162,8 @@ rdiocast-android/
 
 ## Protocol notes
 
-The app speaks the same JSON-over-WebSocket protocol as the Rdio Scanner web
-client (`rdio-scanner.service.ts` in the
-[rdio-scanner](https://github.com/AkumasCoffin/rdio-scanner) repo).
-Frames are `[command, payload?, flag?]` arrays. See
+The app speaks the JSON-over-WebSocket protocol of Rdio Scanner compatible
+servers. Frames are `[command, payload?, flag?]` arrays. See
 `data/protocol/Messages.kt` for supported commands.
 
 Audio arrives embedded in `CAL` messages as `{type: "Buffer", data: [bytes…]}`
@@ -181,7 +184,5 @@ and hands to ExoPlayer as a `MediaItem`.
 
 ## Licence
 
-GPLv3, see [LICENSE](LICENSE). The app started in the
-[rdio-scanner fork](https://github.com/AkumasCoffin/rdio-scanner), and parts of
-it are adapted from the Rdio Scanner web client by Chrystian Huot and
-contributors ([chuot/rdio-scanner](https://github.com/chuot/rdio-scanner)).
+Copyright (c) 2026-2027 Forcequit. All rights reserved. See [LICENSE](LICENSE).
+Versions up to commit 2a1df9d were published under GPLv3.

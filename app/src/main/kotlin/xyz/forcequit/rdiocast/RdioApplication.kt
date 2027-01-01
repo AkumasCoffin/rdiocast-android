@@ -7,7 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import xyz.forcequit.rdiocast.audio.CallPlayer
-import xyz.forcequit.rdiocast.audio.ClickSound
+import xyz.forcequit.rdiocast.audio.TapSounds
 import xyz.forcequit.rdiocast.data.client.NetworkMonitor
 import xyz.forcequit.rdiocast.data.client.RdioClient
 import xyz.forcequit.rdiocast.data.prefs.SettingsStore
@@ -22,7 +22,7 @@ class RdioApplication : Application() {
         private set
     lateinit var audio: CallPlayer
         private set
-    lateinit var click: ClickSound
+    lateinit var click: TapSounds
         private set
     lateinit var downloader: Downloader
         private set
@@ -39,7 +39,7 @@ class RdioApplication : Application() {
         val rdioClient = RdioClient(networkMonitor = networkMonitor)
         repository = RdioRepository(settings, rdioClient)
         audio = CallPlayer(applicationContext)
-        click = ClickSound()
+        click = TapSounds()
         downloader = Downloader(applicationContext, repository)
 
         // Feed the auto-jump toggle, threshold, and hold state into the player

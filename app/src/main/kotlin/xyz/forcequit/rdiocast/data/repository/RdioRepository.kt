@@ -89,8 +89,7 @@ class RdioRepository(
     /**
      * In-memory cache of (callId → transcript) pairs. Populated by both
      * the inline transcript on CAL frames and the async TRX flow. Survives
-     * for the lifetime of the repository (i.e. the process) — webapp uses
-     * the same volatile-only model, and Whisper text is cheap to re-fetch
+     * for the lifetime of the repository (i.e. the process) — Whisper text is cheap to re-fetch
      * if needed.
      */
     private val _transcripts = MutableStateFlow<Map<Long, String>>(emptyMap())
@@ -397,7 +396,7 @@ class RdioRepository(
                     if (fullMap.isNotEmpty()) client.setLivefeedMap(fullMap)
                 }
             } else {
-                // Webapp parity: send `[LFM]` with no payload so the server
+                // Send `[LFM]` with no payload so the server
                 // clears its matrix and the connection stays open.
                 client.clearLivefeed()
             }

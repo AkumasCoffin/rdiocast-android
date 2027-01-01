@@ -123,9 +123,8 @@ fun SearchScreen(
     val context = LocalContext.current
     val config by vm.config.collectAsStateWithLifecycle()
     val systems = config?.systems.orEmpty()
-    // Tag dropdown follows the server's `tagsToggle` option (the same flag
-    // that decides whether the webapp shows tag categories in its
-    // selector). When it's off, the dropdown is hidden entirely.
+    // Tag dropdown follows the server's `tagsToggle` option. When it's off,
+    // the dropdown is hidden entirely.
     val tagsEnabled = config?.tagsToggle == true
     val tags = remember(config, tagsEnabled) {
         if (tagsEnabled) config?.tags?.keys?.sorted().orEmpty() else emptyList()

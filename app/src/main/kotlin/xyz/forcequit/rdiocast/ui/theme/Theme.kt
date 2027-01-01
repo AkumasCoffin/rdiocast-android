@@ -7,7 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** Palette mirrored from client/src/styles.scss. */
+/** The app's colours. */
 object RdioPalette {
     val Bg = Color(0xFF020617)
     val BgGradientTop = Color(0xFF111827)
@@ -35,8 +35,7 @@ object RdioPalette {
     val Magenta = Color(0xFFA855F7)
     val White = Color(0xFFF9FAFB)
 
-    // Extended LED set (#10) — kept in sync with client/src/app/components/
-    // rdio-scanner/led-colors.ts.
+    // Extra LED colours that newer servers can send.
     val Lime = Color(0xFF84CC16)
     val Pink = Color(0xFFEC4899)
     val Teal = Color(0xFF14B8A6)
@@ -44,7 +43,7 @@ object RdioPalette {
 }
 
 /**
- * The colour a system message is shown in, in the same shades the webapp uses.
+ * The colour a system message is shown in.
  *
  * The System Messages plugin gives each kind five colours of its own — green,
  * teal, purple, yellow and pink for system messages; blue, amber, orange, red
@@ -94,11 +93,9 @@ fun RdioTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * Returns the hex color for a webapp-style `led: "blue" | "cyan" | ...` string.
+ * The colour for the LED name a server sends, such as "blue" or "cyan".
  *
- * Unknown names (a color added after this build, or anything a stock
- * chuot/rdio-scanner server might send) fall back to the default green,
- * matching how the webapp and stock clients degrade.
+ * A name this build does not know falls back to green.
  */
 fun ledColor(name: String?): Color = when (name?.lowercase()) {
     "blue" -> RdioPalette.Blue
@@ -118,8 +115,7 @@ fun ledColor(name: String?): Color = when (name?.lowercase()) {
 
 /**
  * A LED color at ~15% brightness — the dark module during a wig-wag flash,
- * still faintly showing its color like a real lens does. Mirrors the webapp's
- * dimmed() in main.component.ts.
+ * still faintly showing its color like a real lens does.
  */
 fun ledColorDimmed(color: Color): Color =
     Color(color.red * 0.15f, color.green * 0.15f, color.blue * 0.15f)

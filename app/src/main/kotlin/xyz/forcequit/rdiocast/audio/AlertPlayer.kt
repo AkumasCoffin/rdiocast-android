@@ -9,7 +9,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Synthesizes the webapp's oscillator-style alert presets (server/alert.go)
+ * Synthesizes the alert tones a server describes in its config
  * into PCM and plays them via AudioTrack. Each preset is a list of
  * [OscillatorBeep] entries with start/end times in seconds, a frequency in
  * Hz, and a waveform type — we build a single mono 16-bit buffer covering

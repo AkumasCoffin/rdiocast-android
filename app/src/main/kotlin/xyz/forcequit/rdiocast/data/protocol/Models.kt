@@ -77,14 +77,14 @@ data class ConfigDto(
     val branding: String? = null,
     val email: String? = null,
     val systems: List<SystemDto> = emptyList(),
-    /** `{ groupName: { systemId: [talkgroupIds] } }` — mirrors webapp config.groups. */
+    /** `{ groupName: { systemId: [talkgroupIds] } }` */
     val groups: Map<String, Map<String, List<Int>>> = emptyMap(),
-    /** `{ tagName: { systemId: [talkgroupIds] } }` — mirrors webapp config.tags. */
+    /** `{ tagName: { systemId: [talkgroupIds] } }` */
     val tags: Map<String, Map<String, List<Int>>> = emptyMap(),
     /**
      * Selector layout, owned by the server. The server guarantees these are
-     * never both true (it drops sortByGroups if they are), and the webapp
-     * gives tags precedence anyway — [SelectorScreen] mirrors that order.
+     * never both true (it drops sortByGroups if they are); if both
+     * ever arrive, [SelectorScreen] uses tags.
      * Defaults keep older servers, which omit the keys entirely, on the flat
      * layout.
      */

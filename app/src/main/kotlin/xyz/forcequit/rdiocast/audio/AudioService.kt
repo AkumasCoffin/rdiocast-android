@@ -370,9 +370,7 @@ class AudioService : MediaSessionService() {
      */
     private fun resolveAlertBeeps(cfg: ConfigDto?, call: CallDto): List<OscillatorBeep>? {
         val system = cfg?.systems?.firstOrNull { it.id == call.system } ?: return null
-        // Talkgroup alert wins; fall back to system-level alert. Matches
-        // upstream v7 precedence and the webapp's lookup in
-        // RdioScannerService.getCallAlertName.
+        // Talkgroup alert wins; fall back to system-level alert.
         val name = system.talkgroups.firstOrNull { it.id == call.talkgroup }
             ?.alert?.takeIf { it.isNotBlank() }
             ?: system.alert?.takeIf { it.isNotBlank() }

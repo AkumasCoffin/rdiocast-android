@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -57,23 +58,21 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import xyz.forcequit.rdiocast.data.prefs.PresetDto
-import xyz.forcequit.rdiocast.data.protocol.GroupSection
-import xyz.forcequit.rdiocast.data.protocol.GroupedTalkgroup
+import xyz.forcequit.rdiocast.data.protocol.SelectorPanel
+import xyz.forcequit.rdiocast.data.protocol.PanelEntry
 import xyz.forcequit.rdiocast.data.protocol.SystemDto
 import xyz.forcequit.rdiocast.data.protocol.TalkgroupDto
-import xyz.forcequit.rdiocast.data.protocol.buildSections
+import xyz.forcequit.rdiocast.data.protocol.panelsFor
 import xyz.forcequit.rdiocast.ui.ScannerViewModel
-import xyz.forcequit.rdiocast.ui.components.RdioButton
-import xyz.forcequit.rdiocast.ui.components.RdioButtonState
-import xyz.forcequit.rdiocast.ui.components.RdioClickTone
+import xyz.forcequit.rdiocast.ui.components.ConsoleButton
+import xyz.forcequit.rdiocast.ui.components.ButtonLight
+import xyz.forcequit.rdiocast.audio.TapTone
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
 
 @Composable
@@ -88,8 +87,7 @@ fun SelectorScreen(
     var dialogPreset by remember { mutableStateOf<PresetDto?>(null) }
     var dialogOpen by remember { mutableStateOf(false) }
 
-    // Layout is chosen by the server. Tags win when both are somehow set,
-    // matching the webapp template and the server's own guard.
+    // Layout is chosen by the server. Tags win when both are somehow set.
     val useTags = config?.sortByTags == true
     val useGroups = config?.sortByGroups == true && !useTags
     // Keyed on config alone: selection changes on every checkbox tap and must
@@ -98,11 +96,11 @@ fun SelectorScreen(
         val cfg = config
         when {
             cfg == null -> emptyList()
-            useTags -> buildSections(cfg.systems, cfg.tags)
-            useGroups -> buildSections(cfg.systems, cfg.groups)
+            useTags -> panelsFor(cfg.systems, cfg.tags)
+            useGroups -> panelsFor(cfg.systems, cfg.groups)
             else -> cfg.systems
                 .filter { it.talkgroups.isNotEmpty() }
-                .map { sys -> GroupSection(sys.label, sys.talkgroups.map { GroupedTalkgroup(sys, it) }) }
+                .map { sys -> SelectorPanel(sys.label, sys.talkgroups.map { PanelEntry(sys, it) }) }
         }
     }
 
@@ -160,7 +158,7 @@ fun SelectorScreen(
                     section = section,
                     selection = selection,
                     onSectionToggle = { active ->
-                        vm.toggleGroupSection(
+                        vm.setTalkgroups(
                             section.talkgroups.map { it.system.id to it.talkgroup.id },
                             active,
                         )
@@ -213,10 +211,11 @@ private fun PresetsSection(
                 color = RdioPalette.TextSoft,
                 modifier = Modifier.weight(1f),
             )
-            RdioButton(
+            ConsoleButton(
                 label = "NEW",
                 onClick = onCreate,
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.widthIn(min = 80.dp),
+                minHeight = 40.dp,
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -299,7 +298,7 @@ private const val TALKGROUPS_PER_ROW = 3
  * lays out the rows on screen. [sectionPanel] draws them as one panel.
  */
 private fun LazyListScope.talkgroupSection(
-    section: GroupSection,
+    section: SelectorPanel,
     selection: Map<Int, Map<Int, Boolean>>,
     onSectionToggle: (Boolean) -> Unit,
     onTalkgroupToggle: (Int, Int, Boolean) -> Unit,
@@ -352,15 +351,12 @@ private fun LazyListScope.talkgroupSection(
             row.forEach { item ->
                 val active = selection[item.system.id]?.get(item.talkgroup.id) == true
                 val label = labelOf(item.talkgroup)
-                RdioButton(
+                ConsoleButton(
                     label = if (label in repeated) "$label\n${item.system.label}" else label,
                     onClick = { onTalkgroupToggle(item.system.id, item.talkgroup.id, !active) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .semantics { stateDescription = if (active) "On" else "Off" },
-                    state = if (active) RdioButtonState.On else RdioButtonState.Off,
-                    tone = if (active) RdioClickTone.Deactivate else RdioClickTone.Activate,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    state = if (active) ButtonLight.Green else ButtonLight.Red,
+                    tone = if (active) TapTone.Down else TapTone.Up,
                     minHeight = 48.dp,
                     pulse = false,
                 )

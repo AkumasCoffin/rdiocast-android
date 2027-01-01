@@ -282,7 +282,7 @@ class CallPlayer(private val context: Context) {
     }
 
     /**
-     * Matches the webapp `replay()` — interrupts the current call and plays the
+     * Interrupts the current call and plays the
      * supplied one immediately (or queues at the head if nothing is playing).
      */
     fun replay(queued: QueuedCall) {
@@ -570,9 +570,9 @@ class CallPlayer(private val context: Context) {
         val tgLabel = talkgroupLabel?.ifBlank { null } ?: "TG ${call.talkgroup}"
         val tgName = talkgroupName?.ifBlank { null }
         // Primary title: the descriptive name if we have one, else the short
-        // label. Matches the webapp's big-row `callTalkgroupName`.
+        // label.
         val title = tgName ?: tgLabel
-        // Subtitle mirrors the webapp's system · talkgroup status line.
+        // Subtitle is the system, then the talkgroup's short label.
         val subtitle = if (tgName != null && tgName != tgLabel) "$sys  ·  $tgLabel" else sys
         return MediaMetadata.Builder()
             .setTitle(title)

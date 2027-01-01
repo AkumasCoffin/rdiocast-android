@@ -303,7 +303,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
      * updateSelection, so the section is one persisted write and one livefeed
      * frame instead of one per talkgroup.
      */
-    fun toggleGroupSection(pairs: List<Pair<Int, Int>>, active: Boolean) {
+    fun setTalkgroups(pairs: List<Pair<Int, Int>>, active: Boolean) {
         if (pairs.isEmpty()) return
         viewModelScope.launch {
             repo.updateSelection { current ->
@@ -335,7 +335,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         val next = !livefeedEnabled.value
         repo.setLivefeedEnabled(next)
         if (!next) {
-            // Webapp parity: stopping the livefeed clears the queue and halts audio.
+            // Stopping the livefeed clears the queue and halts audio.
             player.stopAndClear()
             repo.setPaused(false)
         }
@@ -377,7 +377,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { rdioApp.settings.setAutoJumpThreshold(minutes) }
     }
 
-    /** Webapp behavior: play `this.call || this.callPrevious`. */
+    /** Plays the current call again, or the last one heard when idle. */
     fun replayLast() {
         val target = playing.value ?: history.value.firstOrNull() ?: return
         player.replay(target)

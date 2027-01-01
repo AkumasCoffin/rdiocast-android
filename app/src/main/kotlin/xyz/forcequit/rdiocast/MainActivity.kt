@@ -18,7 +18,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.launch
 import xyz.forcequit.rdiocast.audio.AudioService
-import xyz.forcequit.rdiocast.ui.LocalClickSound
+import xyz.forcequit.rdiocast.ui.LocalTapSounds
 import xyz.forcequit.rdiocast.ui.RdioApp
 import xyz.forcequit.rdiocast.ui.theme.RdioTheme
 
@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         bindMediaController()
         val app = application as RdioApplication
         setContent {
-            CompositionLocalProvider(LocalClickSound provides app.click) {
+            CompositionLocalProvider(LocalTapSounds provides app.click) {
                 RdioTheme {
                     RdioApp()
                 }
