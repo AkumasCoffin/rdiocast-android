@@ -7,14 +7,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -29,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
@@ -61,6 +66,7 @@ data class ButtonSpec(
     val tone: TapTone = TapTone.Tap,
     val enabled: Boolean = true,
     val accent: Boolean = false,
+    val icon: ImageVector? = null,
 )
 
 private val CornerSize = 12.dp
@@ -87,8 +93,9 @@ fun ConsoleButton(
     accent: Boolean = false,
     minHeight: Dp = 56.dp,
     pulse: Boolean = true,
+    icon: ImageVector? = null,
 ) {
-    ConsoleButton(ButtonSpec(label, onClick, state, tone, enabled, accent), modifier, minHeight, pulse)
+    ConsoleButton(ButtonSpec(label, onClick, state, tone, enabled, accent, icon), modifier, minHeight, pulse)
 }
 
 @Composable
@@ -152,16 +159,30 @@ private fun ButtonFace(
             .padding(horizontal = 6.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ButtonLabel(spec)
+        if (spec.icon == null) {
+            ButtonLabel(spec)
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(spec.icon, contentDescription = null, tint = spec.ink(), modifier = Modifier.size(22.dp))
+                ButtonLabel(spec)
+            }
+        }
     }
+}
+
+private fun ButtonSpec.ink(): Color {
+    val color = if (accent) RdioPalette.Accent else RdioPalette.TextMain
+    return if (enabled) color else color.copy(alpha = 0.4f)
 }
 
 @Composable
 private fun ButtonLabel(spec: ButtonSpec) {
-    val ink = if (spec.accent) RdioPalette.Accent else RdioPalette.TextMain
     Text(
         text = spec.label,
-        color = if (spec.enabled) ink else ink.copy(alpha = 0.4f),
+        color = spec.ink(),
         textAlign = TextAlign.Center,
         style = TextStyle(
             fontSize = 12.sp,

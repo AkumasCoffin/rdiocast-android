@@ -26,6 +26,9 @@ import xyz.forcequit.rdiocast.data.protocol.SearchResults
 import xyz.forcequit.rdiocast.data.protocol.SystemMessageDto
 import xyz.forcequit.rdiocast.data.repository.DownloadEvent
 import xyz.forcequit.rdiocast.data.repository.HoldState
+import xyz.forcequit.rdiocast.data.repository.onIn
+import xyz.forcequit.rdiocast.data.repository.presetsInUse
+import xyz.forcequit.rdiocast.ui.screens.PresetEdit
 
 class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     private val rdioApp = app as RdioApplication
@@ -132,6 +135,25 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         rdioApp.settings.presets.stateIn(
             viewModelScope, SharingStarted.Eagerly, emptyList()
         )
+
+    /** Ids of the presets that match what is on now. */
+    val presetsInUse: StateFlow<Set<String>> =
+        combine(config, selection, presets) { cfg, selected, all ->
+            val systems = cfg?.systems.orEmpty()
+            presetsInUse(all, systems, selected.onIn(systems))
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** The presets to show above the display. Ones made on another server have nothing to play here. */
+    val feedPresets: StateFlow<List<PresetDto>> =
+        combine(config, presets) { cfg, all ->
+            val systems = cfg?.systems.orEmpty()
+            all.filter { it.onFeed && it.onIn(systems).isNotEmpty() }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val presetIcons: StateFlow<Boolean> =
+        rdioApp.settings.presetIcons.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val presetNames: StateFlow<Boolean> =
+        rdioApp.settings.presetNames.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val profiles: StateFlow<List<ConnectionProfileDto>> =
         rdioApp.settings.profiles.stateIn(
@@ -404,16 +426,15 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- presets -----
 
-    fun savePreset(name: String, selectedMap: Map<Int, Map<Int, Boolean>>, editing: PresetDto? = null) {
-        val list = selectedMap.mapNotNull { (sys, tgs) ->
-            val ids = tgs.filterValues { it }.keys.toList()
-            if (ids.isEmpty()) null else sys to ids
-        }.toMap()
+    fun savePreset(edit: PresetEdit, editing: PresetDto? = null) {
         val preset = PresetDto(
             id = editing?.id ?: repo.newPresetId(),
-            name = name.trim(),
-            talkgroups = list,
+            name = edit.name,
+            talkgroups = edit.talkgroups,
             createdAt = editing?.createdAt ?: System.currentTimeMillis(),
+            icon = edit.icon,
+            extra = edit.extra,
+            onFeed = edit.onFeed,
         )
         viewModelScope.launch { repo.savePreset(preset) }
     }
@@ -422,8 +443,12 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.deletePreset(id) }
     }
 
-    fun applyPreset(preset: PresetDto) {
-        viewModelScope.launch { repo.applyPreset(preset) }
+    fun tapPreset(preset: PresetDto) {
+        viewModelScope.launch { repo.tapPreset(preset) }
+    }
+
+    fun setPresetLook(icons: Boolean, names: Boolean) {
+        viewModelScope.launch { rdioApp.settings.setPresetLook(icons, names) }
     }
 
     // ----- search -----

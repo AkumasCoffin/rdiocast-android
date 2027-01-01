@@ -458,13 +458,16 @@ class RdioRepository(
         settings.savePresets(existing.filterNot { it.id == id })
     }
 
-    suspend fun applyPreset(preset: PresetDto) {
-        val cfg = config.value
-        val map: Map<Int, Map<Int, Boolean>> = cfg?.systems?.associate { sys ->
-            val tgs = preset.talkgroups[sys.id]?.toSet().orEmpty()
-            sys.id to sys.talkgroups.associate { tg -> tg.id to (tg.id in tgs) }
-        } ?: preset.talkgroups.mapValues { (_, ids) -> ids.associateWith { true } }
-        setSelection(map)
+    /** Switches to [preset], or turns it on or off when it is an extra. */
+    suspend fun tapPreset(preset: PresetDto) {
+        val systems = config.value?.systems ?: return
+        val presets = settings.currentPresets()
+        updateSelection { current ->
+            val next = afterTap(preset, presets, systems, current.onIn(systems))
+            systems.associate { sys ->
+                sys.id to sys.talkgroups.associate { tg -> tg.id to ((sys.id to tg.id) in next) }
+            }
+        }
     }
 
     fun newPresetId(): String = UUID.randomUUID().toString()

@@ -126,6 +126,15 @@ private val Sections = listOf(
         ),
     ),
     HelpSection(
+        "PRESETS",
+        listOf(
+            HelpEntry("Make one", "In Select Talkgroups, press New. Give it a name, an icon and its talkgroups."),
+            HelpEntry("Switch to it", "A tap plays only that preset's talkgroups and turns off the rest. Use this for your main one."),
+            HelpEntry("Add or remove", "A tap turns that preset's talkgroups on or off and leaves the others alone. Use this for extras."),
+            HelpEntry("On the main screen", "Presets sit above the display, green while they are on. Press Edit in Select Talkgroups to show icons, names or both there, and to change or delete a preset."),
+        ),
+    ),
+    HelpSection(
         "CATCH UP",
         listOf(
             HelpEntry(

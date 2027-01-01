@@ -53,6 +53,7 @@ import xyz.forcequit.rdiocast.ui.components.ledTextColor
 import xyz.forcequit.rdiocast.ui.components.LcdPanel
 import xyz.forcequit.rdiocast.ui.components.LcdText
 import xyz.forcequit.rdiocast.ui.components.StatusLight
+import xyz.forcequit.rdiocast.ui.components.PresetStrip
 import xyz.forcequit.rdiocast.ui.components.TopBar
 import xyz.forcequit.rdiocast.ui.components.SystemMessageStrip
 import xyz.forcequit.rdiocast.ui.theme.RdioPalette
@@ -78,6 +79,10 @@ fun LivefeedScreen(
     val transcripts by vm.transcripts.collectAsStateWithLifecycle()
     val systemMessages by vm.systemMessages.collectAsStateWithLifecycle()
     val closedSystemMessages by vm.closedSystemMessages.collectAsStateWithLifecycle()
+    val feedPresets by vm.feedPresets.collectAsStateWithLifecycle()
+    val presetsInUse by vm.presetsInUse.collectAsStateWithLifecycle()
+    val presetIcons by vm.presetIcons.collectAsStateWithLifecycle()
+    val presetNames by vm.presetNames.collectAsStateWithLifecycle()
     val delayMs by vm.delayMs.collectAsStateWithLifecycle()
     val jumpFlashMs by vm.jumpFlashMs.collectAsStateWithLifecycle()
 
@@ -130,6 +135,8 @@ fun LivefeedScreen(
             onClose = vm::closeSystemMessage,
             onReopen = vm::reopenSystemMessage,
         )
+
+        PresetStrip(feedPresets, presetsInUse, presetIcons, presetNames, onTap = vm::tapPreset)
 
         // Live-transcript lookup: prefer the cache (latest TRX wins),
         // fall back to whatever came inline on the CAL.

@@ -35,6 +35,12 @@ data class PresetDto(
     /** systemId -> list of talkgroupIds */
     val talkgroups: Map<Int, List<Int>>,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Id of one of the app's preset icons. */
+    val icon: String? = null,
+    /** A tap turns its talkgroups on or off and leaves the rest. Otherwise it plays only its own. */
+    val extra: Boolean = false,
+    /** Whether it is shown above the display. */
+    val onFeed: Boolean = true,
 )
 
 @Serializable
@@ -75,6 +81,8 @@ class SettingsStore(private val context: Context) {
     private val keyBatteryOptAsked = booleanPreferencesKey("battery_opt_asked")
     private val keyAutoJump = booleanPreferencesKey("auto_jump")
     private val keyAutoJumpThreshold = intPreferencesKey("auto_jump_threshold")
+    private val keyPresetIcons = booleanPreferencesKey("preset_icons")
+    private val keyPresetNames = booleanPreferencesKey("preset_names")
     private val keyClosedSystemMessages = stringSetPreferencesKey("closed_system_messages")
 
     val serverUrl: Flow<String> = context.dataStore.data.map { it[keyServerUrl].orEmpty() }
@@ -140,6 +148,18 @@ class SettingsStore(private val context: Context) {
     /** Auto-jump buffer length in minutes (clamped 1..10, default 5). */
     val autoJumpThreshold: Flow<Int> = context.dataStore.data.map {
         (it[keyAutoJumpThreshold] ?: DEFAULT_AUTO_JUMP_MIN).coerceIn(MIN_AUTO_JUMP_MIN, MAX_AUTO_JUMP_MIN)
+    }
+
+    /** What the presets above the display show. At least one of the two is on. */
+    val presetIcons: Flow<Boolean> = context.dataStore.data.map { it[keyPresetIcons] != false }
+    val presetNames: Flow<Boolean> = context.dataStore.data.map { it[keyPresetNames] != false }
+
+    suspend fun setPresetLook(icons: Boolean, names: Boolean) {
+        if (!icons && !names) return
+        context.dataStore.edit { prefs ->
+            prefs[keyPresetIcons] = icons
+            prefs[keyPresetNames] = names
+        }
     }
 
     suspend fun setAutoJump(enabled: Boolean) {
