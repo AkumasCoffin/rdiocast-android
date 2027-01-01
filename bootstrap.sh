@@ -6,7 +6,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
-VERSION="8.10.2"
+VERSION="8.11.1"
 JAR_PATH="gradle/wrapper/gradle-wrapper.jar"
 URL="https://raw.githubusercontent.com/gradle/gradle/v${VERSION}/gradle/wrapper/gradle-wrapper.jar"
 

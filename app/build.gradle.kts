@@ -24,14 +24,14 @@ val hasReleaseKeystore = signingSetting("storeFile") != null
 
 android {
     namespace = "xyz.forcequit.rdiocast"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "xyz.forcequit.rdiocast"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 103
-        versionName = "6.14.6-beta.7"
+        targetSdk = 36
+        versionCode = 105
+        versionName = "1.0.0-beta.2"
         vectorDrawables.useSupportLibrary = true
     }
 

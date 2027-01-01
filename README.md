@@ -7,7 +7,7 @@ WebSocket and plays live calls.
 - Media3 ExoPlayer + `MediaSessionService` for background-capable playback
 - OkHttp WebSocket with auto-reconnect and PIN auth
 - DataStore-backed settings (server URL, access code, talkgroup selection)
-- Min SDK 26, target / compile SDK 35
+- Min SDK 26, target / compile SDK 36
 - Gradle Kotlin DSL + version catalog
 
 ## One-time setup
@@ -20,12 +20,12 @@ Confirm you have a modern JDK on `PATH`:
 java -version
 ```
 
-AGP 8.7 needs JDK 17+. JDK 21 (Temurin) is fine.
+AGP 8.9 needs JDK 17+. JDK 21 (Temurin) is fine.
 
 ### 2. Android SDK
 
 The Gradle build needs `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) pointing at
-an SDK with `platform-tools`, `platforms;android-35`, and
+an SDK with `platform-tools`, `platforms;android-36`, and
 `build-tools;35.0.0` installed.
 
 Fastest path on Windows with Scoop:
@@ -34,7 +34,7 @@ Fastest path on Windows with Scoop:
 scoop bucket add extras
 scoop install android-clt
 # sdkmanager is now on PATH
-sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0"
 ```
 
 Then set `ANDROID_HOME`:
@@ -45,7 +45,7 @@ export ANDROID_HOME="$HOME/scoop/apps/android-clt/current"
 ```
 
 The Gradle wrapper jar is committed, so there is nothing else to fetch. If it
-ever goes missing, `./bootstrap.sh` downloads the pinned version (8.10.2).
+ever goes missing, `./bootstrap.sh` downloads the pinned version (8.11.1).
 
 ## Build
 
@@ -55,6 +55,7 @@ From the repo root:
 ./gradlew assembleDebug            # debug APK at app/build/outputs/apk/debug/
 ./gradlew installDebug             # install on a connected device
 ./gradlew assembleRelease          # minified release APK (see Signing below)
+./gradlew bundleRelease            # signed AAB for Google Play
 ./gradlew :app:lintDebug           # Android Lint
 ./gradlew :app:compileDebugKotlin  # fast type-check loop
 ```
