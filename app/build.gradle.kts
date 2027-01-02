@@ -30,8 +30,8 @@ android {
         applicationId = "xyz.forcequit.rdiocast"
         minSdk = 26
         targetSdk = 36
-        versionCode = 110
-        versionName = "1.0.0-beta.7"
+        versionCode = 111
+        versionName = "1.0.0-beta.8"
         vectorDrawables.useSupportLibrary = true
     }
 

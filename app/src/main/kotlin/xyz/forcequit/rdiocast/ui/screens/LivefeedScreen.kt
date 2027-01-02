@@ -175,7 +175,7 @@ fun LivefeedScreen(
             }
         }
 
-        val currentCall: @Composable () -> Unit = {
+        val currentCall: @Composable (Modifier) -> Unit = { modifier ->
             CurrentCall(
                 playing = playing,
                 system = currentSys,
@@ -188,7 +188,8 @@ fun LivefeedScreen(
                 transcript = activeTranscript,
                 timeFmt = timeFmt,
                 dateFmt = dateFmt,
-                titleSize = if (wide && ownList) 20f else 24f,
+                modifier = modifier,
+                ownColumn = wide && ownList,
             )
         }
         val callList: @Composable (Modifier, (@Composable () -> Unit)?) -> Unit = { modifier, header ->
@@ -199,10 +200,16 @@ fun LivefeedScreen(
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LcdPanel(Modifier.weight(1f).fillMaxHeight()) {
                     if (ownList) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState())) { currentCall() }
+                        // The list is the wider one. The call fills its column's height.
+                        BoxWithConstraints(Modifier.weight(0.8f).fillMaxHeight()) {
+                            val column = maxHeight
+                            Box(Modifier.verticalScroll(rememberScrollState())) {
+                                currentCall(Modifier.heightIn(min = column))
+                            }
+                        }
                         callList(Modifier.weight(1f).fillMaxHeight(), null)
                     } else {
-                        callList(Modifier.fillMaxSize(), currentCall)
+                        callList(Modifier.fillMaxSize()) { currentCall(Modifier) }
                     }
                 }
                 LivefeedControls(
@@ -221,14 +228,14 @@ fun LivefeedScreen(
                 if (maxHeight < 420.dp) {
                     // A small window: the current call scrolls
                     // with the list, or the list would have no room left.
-                    callList(Modifier.fillMaxSize(), currentCall)
+                    callList(Modifier.fillMaxSize()) { currentCall(Modifier) }
                 } else {
                     val currentMax = maxHeight * 0.65f
                     Column(Modifier.fillMaxSize()) {
                         // A very long transcript scrolls here instead of
                         // pushing the call list off the screen.
                         Box(Modifier.heightIn(max = currentMax).verticalScroll(rememberScrollState())) {
-                            currentCall()
+                            currentCall(Modifier)
                         }
                         Spacer(Modifier.height(10.dp))
                         callList(Modifier.weight(1f), null)

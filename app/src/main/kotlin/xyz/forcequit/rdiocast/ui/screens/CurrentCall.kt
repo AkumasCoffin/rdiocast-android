@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,9 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -62,7 +65,9 @@ fun CurrentCall(
     transcript: String?,
     timeFmt: SimpleDateFormat,
     dateFmt: SimpleDateFormat,
-    titleSize: Float = 24f,
+    modifier: Modifier = Modifier,
+    /** In its own landscape column: a narrower one, with a bigger transcript. */
+    ownColumn: Boolean = false,
 ) {
     val call = playing?.call
     val shortLabel = talkgroup?.label?.ifBlank { null } ?: playing?.talkgroupLabel?.ifBlank { null }
@@ -79,8 +84,8 @@ fun CurrentCall(
             .ifEmpty { NOTHING }
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        ClockRow(timeFmt, queued, delayMs, jumpedMs)
+    val info: @Composable () -> Unit = {
+        ClockRow(timeFmt, queued, delayMs, jumpedMs, size = if (ownColumn) 12f else 14f)
         LcdSpacerSmall()
         Row(
             // Stays this tall with no tag, so the display doesn't jump between calls.
@@ -101,8 +106,8 @@ fun CurrentCall(
             }
         }
         LcdSpacerSmall()
-        LcdBigText(title, size = titleSize)
-        LcdText(details, size = 13f, muted = true, maxLines = Int.MAX_VALUE)
+        if (ownColumn) OneLineTitle(title) else LcdBigText(title)
+        LcdText(details, size = if (ownColumn) 12f else 13f, muted = true, maxLines = Int.MAX_VALUE)
         if (call != null) PatchLine(system.patchNames(call.talkgroup, call.patches), Modifier.padding(top = 2.dp), size = 13f)
         LcdSpacerSmall()
         Row(
@@ -110,18 +115,55 @@ fun CurrentCall(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val box = Modifier.weight(1f).fillMaxHeight()
-            StatBox("FREQ", if (call == null) NOTHING else formatFrequency(call.frequency), box)
-            StatBox("TGID", call?.talkgroup?.toString() ?: NOTHING, box)
-            StatBox("UID", call?.source?.toString() ?: NOTHING, box)
+            // The narrow column has just enough room for the numbers; the
+            // frequency is the longest, so it gets the most.
+            val freqBox = if (ownColumn) Modifier.weight(1.25f).fillMaxHeight() else box
+            StatBox("FREQ", if (call == null) NOTHING else formatFrequency(call.frequency), freqBox, ownColumn)
+            StatBox("TGID", call?.talkgroup?.toString() ?: NOTHING, box, ownColumn)
+            StatBox("UID", call?.source?.toString() ?: NOTHING, box, ownColumn)
         }
         Spacer(Modifier.height(10.dp))
-        TranscriptPanel(transcript, color)
+    }
+
+    // The transcript takes whatever height the call info leaves of the
+    // modifier's minimum, and grows past it when the text is longer.
+    Layout(
+        contents = listOf(
+            { Column(Modifier.fillMaxWidth()) { info() } },
+            { TranscriptPanel(transcript, color, textSize = if (ownColumn) 16f else 13f) },
+        ),
+        modifier = modifier.fillMaxWidth(),
+    ) { (infoParts, transcriptParts), constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val top = infoParts.first().measure(loose)
+        val left = (constraints.minHeight - top.height).coerceAtLeast(0)
+        val bottom = transcriptParts.first().measure(loose.copy(minHeight = left))
+        layout(constraints.maxWidth, top.height + bottom.height) {
+            top.place(0, 0)
+            bottom.place(0, top.height)
+        }
+    }
+}
+
+/** The talkgroup name in the narrow column: smaller when that keeps it on one
+ *  line, since a second line comes out of the transcript's height. */
+@Composable
+private fun OneLineTitle(text: String) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = remember(text, constraints.maxWidth, measurer) {
+            listOf(20f, 18f).firstOrNull {
+                val style = TextStyle(fontSize = it.sp, fontWeight = FontWeight.Medium)
+                measurer.measure(text, style, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth
+            } ?: 16f
+        }
+        LcdBigText(text, size = size)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ClockRow(timeFmt: SimpleDateFormat, queued: Int, delayMs: Long, jumpedMs: Long) {
+private fun ClockRow(timeFmt: SimpleDateFormat, queued: Int, delayMs: Long, jumpedMs: Long, size: Float) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -130,16 +172,16 @@ private fun ClockRow(timeFmt: SimpleDateFormat, queued: Int, delayMs: Long, jump
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LcdText(timeFmt.format(Date(now)))
+        LcdText(timeFmt.format(Date(now)), size = size)
         FlowRow(
             Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         ) {
-            LcdText("Queue: $queued")
+            LcdText("Queue: $queued", size = size)
             val behind = formatDelayMs(delayMs)
-            if (behind.isNotEmpty()) LcdText("Delay: $behind", color = RdioPalette.Accent)
+            if (behind.isNotEmpty()) LcdText("Delay: $behind", size = size, color = RdioPalette.Accent)
             val jumped = formatDelayMs(jumpedMs)
-            if (jumped.isNotEmpty()) LcdText("-$jumped", color = RdioPalette.Red)
+            if (jumped.isNotEmpty()) LcdText("-$jumped", size = size, color = RdioPalette.Red)
         }
     }
 }
@@ -154,6 +196,7 @@ private fun ClockRow(timeFmt: SimpleDateFormat, queued: Int, delayMs: Long, jump
 private fun TranscriptPanel(
     transcript: String?,
     ledColor: Color,
+    textSize: Float = 13f,
 ) {
     val text = transcript?.trim().orEmpty()
     val hasText = text.isNotBlank()
@@ -182,8 +225,8 @@ private fun TranscriptPanel(
                 text = text,
                 color = RdioPalette.TextMain,
                 style = TextStyle(
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
+                    fontSize = textSize.sp,
+                    lineHeight = (textSize + 4f).sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 minLines = 2,
@@ -193,8 +236,8 @@ private fun TranscriptPanel(
                 text = "—",
                 color = RdioPalette.TextSoft,
                 style = TextStyle(
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
+                    fontSize = textSize.sp,
+                    lineHeight = (textSize + 4f).sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 minLines = 2,
@@ -204,15 +247,15 @@ private fun TranscriptPanel(
 }
 
 @Composable
-private fun StatBox(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatBox(label: String, value: String, modifier: Modifier, narrow: Boolean) {
     Column(
         modifier
             .clip(RoundedCornerShape(6.dp))
             .background(CardFill)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = if (narrow) 5.dp else 8.dp, vertical = 4.dp),
     ) {
         LcdText(text = label, size = 9.5f, muted = true, lineHeight = 13f)
-        LcdText(text = value, size = 12.5f, lineHeight = 17f, maxLines = Int.MAX_VALUE)
+        LcdText(text = value, size = if (narrow) 12f else 12.5f, lineHeight = 17f, maxLines = Int.MAX_VALUE)
     }
 }
 
